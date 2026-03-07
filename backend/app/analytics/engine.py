@@ -1,0 +1,1607 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+import json
+from math import sqrt
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+import numpy as np
+import polars as pl
+try:
+    import yfinance as yf
+except Exception:  # noqa: BLE001
+    yf = None
+
+from app.core.config import settings
+from app.services.ingest import TRANSACTION_SCHEMA
+from app.services.live_valuation import _fx_rate as _live_fx_rate
+from app.services.price_loader import load_prices
+from app.services.storage import read_parquet_or_empty
+
+YAHOO_CHART_URL = (
+    "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+    "?period1={period1}&period2={period2}&interval=1d&includeAdjustedClose=true&events=div%2Csplits"
+)
+
+
+@dataclass
+class QueryWindow:
+    start: date
+    end: date
+
+
+def _date_range(start: date, end: date) -> pl.DataFrame:
+    return pl.DataFrame({"date": pl.date_range(start, end, interval="1d", eager=True)})
+
+
+def _safe_float(value: float | None) -> float:
+    if value is None or np.isnan(value):
+        return 0.0
+    return float(value)
+
+
+def _investable_symbol_expr() -> pl.Expr:
+    # IBKR Flex emits FX conversion rows such as EUR.USD; those are funding legs, not investable holdings.
+    return (
+        (pl.col("symbol") != "")
+        & (~pl.col("symbol").str.contains(r"^[A-Z]{3}\.[A-Z]{3}$"))
+    )
+
+
+def _xirr(cashflows: list[tuple[date, float]]) -> float:
+    cleaned = [(dt, float(val)) for dt, val in cashflows if abs(val) > 1e-12]
+    if len(cleaned) < 2:
+        return 0.0
+
+    values = np.array([cf[1] for cf in cleaned], dtype=np.float64)
+    if not (np.any(values > 0) and np.any(values < 0)):
+        return 0.0
+
+    t0 = cleaned[0][0]
+    years = np.array([(cf[0] - t0).days / 365.25 for cf in cleaned], dtype=np.float64)
+
+    def npv(rate: float) -> float:
+        return float(np.sum(values / np.power(1.0 + rate, years)))
+
+    low_candidates = [-0.5, -0.9, -0.99, -0.999, -0.9999, -0.99999, -0.999999, -0.9999999]
+    high_candidates = [0.0, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0]
+
+    low = None
+    high = None
+    f_low = None
+    f_high = None
+
+    for candidate in low_candidates:
+        f_candidate = npv(candidate)
+        if np.isnan(f_candidate):
+            continue
+        low = candidate
+        f_low = f_candidate
+        break
+
+    if low is None or f_low is None:
+        return 0.0
+
+    for candidate in high_candidates:
+        f_candidate = npv(candidate)
+        if np.isnan(f_candidate):
+            continue
+        high = candidate
+        f_high = f_candidate
+        if f_low * f_high <= 0:
+            break
+
+    if high is None or f_high is None or f_low * f_high > 0:
+        prev_rate = low_candidates[-1]
+        prev_value = npv(prev_rate)
+        for candidate in reversed(low_candidates[:-1]):
+            f_candidate = npv(candidate)
+            if np.isnan(f_candidate):
+                continue
+            if f_candidate * prev_value <= 0:
+                low = candidate
+                high = prev_rate
+                f_low = f_candidate
+                f_high = prev_value
+                break
+            prev_rate = candidate
+            prev_value = f_candidate
+        else:
+            return 0.0
+
+    for _ in range(200):
+        mid = (low + high) / 2.0
+        f_mid = npv(mid)
+        if abs(f_mid) < 1e-10:
+            return mid
+        if f_low * f_mid < 0:
+            high = mid
+            f_high = f_mid
+        else:
+            low = mid
+            f_low = f_mid
+    return (low + high) / 2.0
+
+
+def _modified_dietz(
+    start_date: date,
+    end_date: date,
+    initial_value: float,
+    final_value: float,
+    external_flows: list[tuple[date, float]],
+    internal_flows: list[tuple[date, float]],
+) -> float:
+    total_days = max((end_date - start_date).days, 1)
+    weighted_capital = initial_value
+    net_external = 0.0
+    net_internal = 0.0
+
+    for flow_date, amount in external_flows:
+        weight = max((end_date - flow_date).days, 0) / total_days
+        weighted_capital += amount * weight
+        net_external += amount
+
+    for _, amount in internal_flows:
+        net_internal += amount
+
+    if abs(weighted_capital) < 1e-12:
+        return 0.0
+
+    return (final_value - initial_value - net_external + net_internal) / weighted_capital
+
+
+class AnalyticsEngine:
+    def __init__(self) -> None:
+        self.prices = load_prices()
+
+    def refresh_prices(self) -> None:
+        self.prices = load_prices()
+
+    def _transactions(self, account: str | None = None) -> pl.DataFrame:
+        tx = read_parquet_or_empty(settings.transactions_parquet, TRANSACTION_SCHEMA)
+        if account:
+            tx = tx.filter(pl.col("account") == account)
+        return tx.sort(["date", "symbol", "action"])
+
+    def _investable_transactions(self, account: str | None = None) -> pl.DataFrame:
+        return self._transactions(account).filter(_investable_symbol_expr())
+
+    def _positions_latest(self, account: str | None = None) -> pl.DataFrame:
+        if not settings.positions_parquet.exists():
+            return pl.DataFrame(
+                {"account": [], "symbol": [], "mark_price": [], "market_value": [], "quantity": [], "date": []}
+            )
+
+        pos = pl.read_parquet(settings.positions_parquet)
+        if pos.is_empty():
+            return pl.DataFrame(
+                {"account": [], "symbol": [], "mark_price": [], "market_value": [], "quantity": [], "date": []}
+            )
+
+        q = pos.lazy()
+        if account:
+            q = q.filter(pl.col("account") == account)
+
+        return (
+            q.sort(["account", "symbol", "date"])
+            .group_by(["account", "symbol"])
+            .agg(
+                pl.col("date").last().alias("date"),
+                pl.col("currency").last().alias("currency"),
+                pl.col("mark_price").last().alias("mark_price"),
+                pl.col("market_value").last().alias("market_value"),
+                pl.col("quantity").last().alias("quantity"),
+            )
+            .collect()
+        )
+
+    def _fetch_yfinance_history(self, symbols: list[str], start: date, end: date) -> pl.DataFrame:
+        if not symbols:
+            return pl.DataFrame({"date": [], "symbol": [], "close": []})
+        if yf is None:
+            return pl.DataFrame({"date": [], "symbol": [], "close": []})
+
+        try:
+            data = yf.download(
+                tickers=symbols,
+                start=start.isoformat(),
+                end=end.isoformat(),
+                interval="1d",
+                auto_adjust=False,
+                threads=True,
+                progress=False,
+                group_by="ticker",
+            )
+        except Exception:
+            return pl.DataFrame({"date": [], "symbol": [], "close": []})
+
+        rows: list[dict[str, object]] = []
+        try:
+            if len(symbols) == 1:
+                symbol = symbols[0]
+                close_series = data.get("Close")
+                if close_series is not None:
+                    for idx, val in close_series.dropna().items():
+                        rows.append({"date": idx.date(), "symbol": symbol, "close": float(val)})
+            elif getattr(data.columns, "nlevels", 1) == 2:
+                for symbol in symbols:
+                    if symbol not in data:
+                        continue
+                    close_series = data[symbol]["Close"].dropna()
+                    for idx, val in close_series.items():
+                        rows.append({"date": idx.date(), "symbol": symbol, "close": float(val)})
+        except Exception:
+            return pl.DataFrame({"date": [], "symbol": [], "close": []})
+
+        if not rows:
+            return pl.DataFrame({"date": [], "symbol": [], "close": []})
+        return pl.from_dicts(rows).with_columns(
+            pl.col("date").cast(pl.Date),
+            pl.col("symbol").cast(pl.Utf8),
+            pl.col("close").cast(pl.Float64),
+        )
+
+    def _fetch_yahoo_chart_history(self, symbol: str, start: date, end: date) -> pl.DataFrame:
+        start_dt = datetime.combine(start, datetime.min.time(), tzinfo=timezone.utc)
+        end_dt = datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+        url = YAHOO_CHART_URL.format(
+            symbol=quote(symbol, safe=""),
+            period1=int(start_dt.timestamp()),
+            period2=int(end_dt.timestamp()),
+        )
+        request = Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json,text/plain,*/*"})
+        try:
+            with urlopen(request, timeout=6) as response:  # nosec B310
+                payload = json.loads(response.read().decode("utf-8"))
+        except Exception:
+            return pl.DataFrame({"date": [], "symbol": [], "close": []})
+
+        result = payload.get("chart", {}).get("result", [])
+        if not result:
+            return pl.DataFrame({"date": [], "symbol": [], "close": []})
+
+        timestamps = result[0].get("timestamp", []) or []
+        quotes = ((result[0].get("indicators") or {}).get("quote") or [{}])[0]
+        closes = quotes.get("close", []) or []
+
+        rows: list[dict[str, object]] = []
+        for ts, close in zip(timestamps, closes, strict=False):
+            if close is None:
+                continue
+            rows.append(
+                {
+                    "date": datetime.fromtimestamp(int(ts), tz=timezone.utc).date(),
+                    "symbol": symbol,
+                    "close": float(close),
+                }
+            )
+
+        if not rows:
+            return pl.DataFrame({"date": [], "symbol": [], "close": []})
+        return pl.from_dicts(rows).with_columns(
+            pl.col("date").cast(pl.Date),
+            pl.col("symbol").cast(pl.Utf8),
+            pl.col("close").cast(pl.Float64),
+        )
+
+    def _prices_for_symbols(self, symbols: list[str], start: date, end: date, account: str) -> pl.DataFrame:
+        px = (
+            self.prices.lazy()
+            .filter(
+                (pl.col("symbol").is_in(symbols))
+                & (pl.col("date") >= pl.lit(start))
+                & (pl.col("date") <= pl.lit(end))
+            )
+            .select(["date", "symbol", "close"])
+            .collect()
+        )
+
+        present = set(px.select("symbol").unique().get_column("symbol").to_list()) if not px.is_empty() else set()
+        local_ranges = (
+            px.lazy()
+            .group_by("symbol")
+            .agg(
+                pl.col("date").min().alias("min_date"),
+                pl.col("date").max().alias("max_date"),
+            )
+            .collect()
+            if not px.is_empty()
+            else pl.DataFrame({"symbol": [], "min_date": [], "max_date": []})
+        )
+        range_map = {row["symbol"]: (row["min_date"], row["max_date"]) for row in local_ranges.to_dicts()}
+        missing = [s for s in symbols if s not in present]
+        partial = [
+            s
+            for s in symbols
+            if s in present and (
+                range_map[s][0] is None
+                or range_map[s][1] is None
+                or start < range_map[s][0]
+                or end > range_map[s][1]
+            )
+        ]
+        remote_candidates = list(dict.fromkeys([*missing, *partial]))
+
+        if remote_candidates:
+            ypx = self._fetch_yfinance_history(remote_candidates, start, end)
+            if not ypx.is_empty():
+                px = pl.concat([px, ypx], how="vertical_relaxed") if not px.is_empty() else ypx
+
+        present = set(px.select("symbol").unique().get_column("symbol").to_list()) if not px.is_empty() else set()
+        local_ranges = (
+            px.lazy()
+            .group_by("symbol")
+            .agg(
+                pl.col("date").min().alias("min_date"),
+                pl.col("date").max().alias("max_date"),
+            )
+            .collect()
+            if not px.is_empty()
+            else pl.DataFrame({"symbol": [], "min_date": [], "max_date": []})
+        )
+        range_map = {row["symbol"]: (row["min_date"], row["max_date"]) for row in local_ranges.to_dicts()}
+        missing = [s for s in symbols if s not in present]
+        partial = [
+            s
+            for s in symbols
+            if s in present and (
+                range_map[s][0] is None
+                or range_map[s][1] is None
+                or start < range_map[s][0]
+                or end > range_map[s][1]
+            )
+        ]
+        remote_candidates = list(dict.fromkeys([*missing, *partial]))
+        if remote_candidates:
+            yahoo_rows = [self._fetch_yahoo_chart_history(symbol, start, end) for symbol in remote_candidates]
+            yahoo_rows = [frame for frame in yahoo_rows if not frame.is_empty()]
+            if yahoo_rows:
+                ypx = pl.concat(yahoo_rows, how="vertical_relaxed")
+                px = pl.concat([px, ypx], how="vertical_relaxed") if not px.is_empty() else ypx
+
+        present = set(px.select("symbol").unique().get_column("symbol").to_list()) if not px.is_empty() else set()
+        missing = [s for s in symbols if s not in present]
+        if missing:
+            pos_latest = self._positions_latest(account=account)
+            if not pos_latest.is_empty():
+                mark_map = {
+                    row["symbol"]: float(row["mark_price"])
+                    for row in pos_latest.to_dicts()
+                    if row.get("symbol") in missing and row.get("mark_price") is not None and float(row["mark_price"]) > 0
+                }
+                if mark_map:
+                    cal = _date_range(start, end)
+                    fallback_rows = (
+                        pl.DataFrame({"symbol": list(mark_map.keys())})
+                        .lazy()
+                        .join(cal.lazy(), how="cross")
+                        .with_columns(
+                            pl.col("symbol")
+                            .replace_strict(mark_map, return_dtype=pl.Float64)
+                            .alias("close")
+                        )
+                        .select(["date", "symbol", "close"])
+                        .collect()
+                    )
+                    px = pl.concat([px, fallback_rows], how="vertical_relaxed") if not px.is_empty() else fallback_rows
+
+        if px.is_empty():
+            return px
+        return px.sort(["symbol", "date"]).unique(subset=["date", "symbol"], keep="last")
+
+    def _window_from_data(self, account: str, start: date | None, end: date | None) -> QueryWindow:
+        bounds = self.account_bounds(account)
+        return QueryWindow(start=start or bounds.start, end=end or bounds.end)
+
+    def _finalize_series(self, base: pl.DataFrame, flow_adjust_col: str = "external_flow") -> pl.DataFrame:
+        if base.is_empty():
+            return base
+
+        columns = base.columns
+        frame = base.lazy().sort("date").with_columns(
+            pl.col("value").fill_null(0.0),
+            pl.col("external_flow").fill_null(0.0),
+            pl.col("internal_flow").fill_null(0.0),
+        )
+
+        if flow_adjust_col in columns:
+            frame = frame.with_columns(pl.col(flow_adjust_col).fill_null(0.0))
+            flow_adjust_expr = pl.col(flow_adjust_col)
+        else:
+            flow_adjust_expr = pl.col("external_flow")
+
+        return (
+            frame
+            .with_columns(pl.col("value").shift(1).fill_null(0.0).alias("prev_value"))
+            .with_columns(
+                pl.when(pl.col("prev_value") > 0)
+                .then(
+                    (
+                        pl.col("value")
+                        - pl.col("prev_value")
+                        - flow_adjust_expr
+                        + pl.col("internal_flow")
+                    )
+                    / pl.col("prev_value")
+                )
+                .otherwise(0.0)
+                .alias("daily_return")
+            )
+            .with_columns((pl.col("daily_return") + 1.0).cum_prod().alias("wealth_index"))
+            .with_columns(pl.col("wealth_index").cum_max().alias("peak"))
+            .with_columns(
+                pl.when(pl.col("peak") > 0)
+                .then(pl.col("wealth_index") / pl.col("peak") - 1.0)
+                .otherwise(0.0)
+                .alias("drawdown")
+            )
+            .with_columns(
+                pl.col("daily_return")
+                .rolling_mean(window_size=63, min_samples=21)
+                .alias("rolling_mean_63"),
+                pl.col("daily_return")
+                .rolling_std(window_size=63, min_samples=21)
+                .alias("rolling_std_63"),
+            )
+            .with_columns(
+                pl.when(pl.col("rolling_std_63") > 0)
+                .then((pl.col("rolling_mean_63") / pl.col("rolling_std_63")) * sqrt(252.0))
+                .otherwise(0.0)
+                .alias("rolling_sharpe_63")
+            )
+            .drop(
+                [
+                    col
+                    for col in ["prev_value", "wealth_index", "peak", "rolling_mean_63", "rolling_std_63", "trade_flow"]
+                    if col in columns or col in ["prev_value", "wealth_index", "peak", "rolling_mean_63", "rolling_std_63"]
+                ]
+            )
+            .collect()
+        )
+
+    def account_bounds(self, account: str) -> QueryWindow:
+        tx = self._transactions(account)
+        if tx.is_empty():
+            today = date.today()
+            return QueryWindow(start=today, end=today)
+
+        min_tx = tx.select(pl.col("date").min()).item()
+        max_tx = tx.select(pl.col("date").max()).item()
+
+        pos_latest = self._positions_latest(account)
+        max_bound = max_tx
+        if not pos_latest.is_empty():
+            pos_max = pos_latest.select(pl.col("date").max()).item()
+            if pos_max is not None:
+                max_bound = max(max_bound, pos_max)
+
+        return QueryWindow(start=min_tx, end=max_bound)
+
+    def _selected_symbols(
+        self,
+        account: str,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+        end: date | None = None,
+    ) -> list[str]:
+        investable_tx = self._investable_transactions(account)
+        if end is not None:
+            investable_tx = investable_tx.filter(pl.col("date") <= pl.lit(end))
+
+        symbols = (
+            investable_tx.filter(pl.col("quantity_delta") != 0)
+            .select("symbol")
+            .unique()
+            .get_column("symbol")
+            .to_list()
+        )
+        if include_symbols:
+            include_upper = {symbol.upper() for symbol in include_symbols}
+            symbols = [symbol for symbol in symbols if symbol in include_upper]
+        if exclude_symbols:
+            exclude_upper = {symbol.upper() for symbol in exclude_symbols}
+            symbols = [symbol for symbol in symbols if symbol not in exclude_upper]
+        return symbols
+
+    def _daily_symbol_values(
+        self,
+        account: str,
+        start: date | None = None,
+        end: date | None = None,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> pl.DataFrame:
+        window = self._window_from_data(account, start, end)
+        bounds = self.account_bounds(account)
+        symbols = self._selected_symbols(
+            account,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+            end=window.end,
+        )
+        if not symbols:
+            return pl.DataFrame({"date": [], "symbol": [], "quantity": [], "close": [], "value": [], "weight": []})
+
+        calendar = _date_range(bounds.start, window.end)
+        investable_tx = self._investable_transactions(account)
+        trades = (
+            investable_tx.filter((pl.col("symbol").is_in(symbols)) & (pl.col("quantity_delta") != 0))
+            .group_by(["date", "symbol"])
+            .agg(pl.sum("quantity_delta").alias("qty_change"))
+        )
+
+        symbol_frame = pl.DataFrame({"symbol": symbols})
+        qty_daily = (
+            symbol_frame.lazy()
+            .join(calendar.lazy(), how="cross")
+            .join(trades.lazy(), on=["date", "symbol"], how="left")
+            .with_columns(pl.col("qty_change").fill_null(0.0))
+            .sort(["symbol", "date"])
+            .with_columns(pl.col("qty_change").cum_sum().over("symbol").alias("quantity"))
+            .select(["date", "symbol", "quantity"])
+            .collect()
+        )
+
+        prices = self._prices_for_symbols(symbols, bounds.start, window.end, account)
+        if prices.is_empty():
+            return pl.DataFrame({"date": [], "symbol": [], "quantity": [], "close": [], "value": [], "weight": []})
+
+        price_panel = (
+            symbol_frame.lazy()
+            .join(calendar.lazy(), how="cross")
+            .join(prices.lazy(), on=["date", "symbol"], how="left")
+            .sort(["symbol", "date"])
+            .with_columns(pl.col("close").forward_fill().over("symbol"))
+            .with_columns(pl.col("close").fill_null(0.0))
+            .select(["date", "symbol", "close"])
+            .collect()
+        )
+
+        return (
+            qty_daily.lazy()
+            .join(price_panel.lazy(), on=["date", "symbol"], how="left")
+            .with_columns((pl.col("quantity") * pl.col("close")).alias("value"))
+            .join(
+                qty_daily.lazy()
+                .join(price_panel.lazy(), on=["date", "symbol"], how="left")
+                .with_columns((pl.col("quantity") * pl.col("close")).alias("value"))
+                .group_by("date")
+                .agg(pl.sum("value").alias("total_value")),
+                on="date",
+                how="left",
+            )
+            .with_columns(
+                pl.when(pl.col("total_value") > 0)
+                .then(pl.col("value") / pl.col("total_value"))
+                .otherwise(0.0)
+                .alias("weight")
+            )
+            .filter((pl.col("date") >= pl.lit(window.start)) & (pl.col("date") <= pl.lit(window.end)))
+            .filter(pl.col("value") > 0)
+            .select(["date", "symbol", "quantity", "close", "value", "weight"])
+            .collect()
+        )
+
+    def _fx_rate(self, from_currency: str, to_currency: str, cache: dict[tuple[str, str], float]) -> float:
+        return _live_fx_rate(from_currency, to_currency, cache)
+
+    def _cash_balances(self, account: str, as_of: date) -> pl.DataFrame:
+        tx = self._transactions(account).filter(pl.col("date") <= pl.lit(as_of))
+        if tx.is_empty():
+            return pl.DataFrame({"currency": [], "native_value": []})
+
+        cash_rows: list[dict[str, float | str]] = []
+        for row in tx.iter_rows(named=True):
+            symbol = str(row["symbol"] or "").upper()
+            action = str(row["action"] or "").upper()
+            currency = str(row["currency"] or "USD").upper()
+            amount = float(row["amount"] or 0.0)
+            quantity = float(row["quantity"] or 0.0)
+            price = float(row["price"] or 0.0)
+
+            if "." in symbol and len(symbol) == 7 and symbol[3] == ".":
+                base_currency, quote_currency = symbol.split(".")
+                quote_amount = quantity * price
+                if action == "BUY":
+                    cash_rows.append({"currency": base_currency, "native_value": quantity})
+                    cash_rows.append({"currency": quote_currency, "native_value": -quote_amount})
+                elif action == "SELL":
+                    cash_rows.append({"currency": base_currency, "native_value": -quantity})
+                    cash_rows.append({"currency": quote_currency, "native_value": quote_amount})
+                continue
+
+            if action == "SPLIT":
+                continue
+
+            cash_rows.append({"currency": currency, "native_value": amount})
+
+        if not cash_rows:
+            return pl.DataFrame({"currency": [], "native_value": []})
+
+        return (
+            pl.from_dicts(cash_rows)
+            .group_by("currency")
+            .agg(pl.sum("native_value").alias("native_value"))
+            .sort("currency")
+        )
+
+    def _value_breakdown(
+        self,
+        rows: pl.DataFrame,
+        value_col: str,
+        fx_cache: dict[tuple[str, str], float],
+    ) -> list[dict[str, float | str]]:
+        if rows.is_empty():
+            return []
+
+        payload: list[dict[str, float | str]] = []
+        for row in rows.sort("currency").iter_rows(named=True):
+            currency = str(row["currency"]).upper()
+            native_value = float(row[value_col] or 0.0)
+            value_eur = native_value * self._fx_rate(currency, "EUR", fx_cache)
+            value_usd = native_value * self._fx_rate(currency, "USD", fx_cache)
+            payload.append(
+                {
+                    "currency": currency,
+                    "native_value": native_value,
+                    "value_eur": value_eur,
+                    "value_usd": value_usd,
+                }
+            )
+        return payload
+
+    def portfolio_summary(self, account: str) -> dict[str, object]:
+        bounds = self.account_bounds(account)
+        positions_latest = self._positions_latest(account)
+        positions_as_of = positions_latest.select(pl.col("date").max()).item() if not positions_latest.is_empty() else None
+        as_of = max(bounds.end, positions_as_of) if positions_as_of is not None else bounds.end
+
+        position_rows = (
+            positions_latest.group_by("currency")
+            .agg(pl.sum("market_value").alias("native_value"))
+            .sort("currency")
+            if not positions_latest.is_empty()
+            else pl.DataFrame({"currency": [], "native_value": []})
+        )
+        cash_rows = self._cash_balances(account, as_of)
+
+        fx_cache: dict[tuple[str, str], float] = {}
+        positions_payload = self._value_breakdown(position_rows, "native_value", fx_cache)
+        cash_payload = self._value_breakdown(cash_rows, "native_value", fx_cache)
+
+        positions_value_eur = sum(float(row["value_eur"]) for row in positions_payload)
+        positions_value_usd = sum(float(row["value_usd"]) for row in positions_payload)
+        cash_value_eur = sum(float(row["value_eur"]) for row in cash_payload)
+        cash_value_usd = sum(float(row["value_usd"]) for row in cash_payload)
+
+        return {
+            "account": account,
+            "as_of": as_of,
+            "positions_value_eur": positions_value_eur,
+            "positions_value_usd": positions_value_usd,
+            "cash_value_eur": cash_value_eur,
+            "cash_value_usd": cash_value_usd,
+            "total_value_eur": positions_value_eur + cash_value_eur,
+            "total_value_usd": positions_value_usd + cash_value_usd,
+            "positions_rows": positions_payload,
+            "cash_rows": cash_payload,
+        }
+
+    def portfolio_series(
+        self,
+        account: str,
+        start: date | None = None,
+        end: date | None = None,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> pl.DataFrame:
+        window = self._window_from_data(account, start, end)
+        bounds = self.account_bounds(account)
+        tx = self._transactions(account)
+        investable_tx = self._investable_transactions(account)
+        if tx.is_empty():
+            return _date_range(window.start, window.end).with_columns(
+                pl.lit(0.0).alias("value"),
+                pl.lit(0.0).alias("external_flow"),
+                pl.lit(0.0).alias("internal_flow"),
+                pl.lit(0.0).alias("daily_return"),
+                pl.lit(0.0).alias("drawdown"),
+                pl.lit(0.0).alias("rolling_sharpe_63"),
+            )
+
+        symbols = (
+            investable_tx.filter(pl.col("quantity_delta") != 0)
+            .select("symbol")
+            .unique()
+            .get_column("symbol")
+            .to_list()
+        )
+        if include_symbols:
+            include_upper = {s.upper() for s in include_symbols}
+            symbols = [s for s in symbols if s in include_upper]
+        if exclude_symbols:
+            exclude_upper = {s.upper() for s in exclude_symbols}
+            symbols = [s for s in symbols if s not in exclude_upper]
+        has_symbol_filter = bool(include_symbols or exclude_symbols)
+
+        calendar = _date_range(bounds.start, window.end)
+        if not symbols:
+            return _date_range(window.start, window.end).with_columns(
+                pl.lit(0.0).alias("value"),
+                pl.lit(0.0).alias("external_flow"),
+                pl.lit(0.0).alias("internal_flow"),
+                pl.lit(0.0).alias("daily_return"),
+                pl.lit(0.0).alias("drawdown"),
+                pl.lit(0.0).alias("rolling_sharpe_63"),
+            )
+
+        trades = (
+            investable_tx.filter((pl.col("symbol").is_in(symbols)) & (pl.col("quantity_delta") != 0))
+            .group_by(["date", "symbol"])
+            .agg(pl.sum("quantity_delta").alias("qty_change"))
+        )
+
+        symbol_frame = pl.DataFrame({"symbol": symbols})
+        qty_daily = (
+            symbol_frame.lazy()
+            .join(calendar.lazy(), how="cross")
+            .join(trades.lazy(), on=["date", "symbol"], how="left")
+            .with_columns(pl.col("qty_change").fill_null(0.0))
+            .sort(["symbol", "date"])
+            .with_columns(pl.col("qty_change").cum_sum().over("symbol").alias("quantity"))
+            .select(["date", "symbol", "quantity"])
+            .collect()
+        )
+
+        px = self._prices_for_symbols(symbols, bounds.start, window.end, account)
+        if px.is_empty():
+            return _date_range(window.start, window.end).with_columns(
+                pl.lit(0.0).alias("value"),
+                pl.lit(0.0).alias("external_flow"),
+                pl.lit(0.0).alias("internal_flow"),
+                pl.lit(0.0).alias("daily_return"),
+                pl.lit(0.0).alias("drawdown"),
+                pl.lit(0.0).alias("rolling_sharpe_63"),
+            )
+
+        price_panel = (
+            symbol_frame.lazy()
+            .join(calendar.lazy(), how="cross")
+            .join(px.lazy(), on=["date", "symbol"], how="left")
+            .sort(["symbol", "date"])
+            .with_columns(pl.col("close").forward_fill().over("symbol"))
+            .with_columns(pl.col("close").fill_null(0.0))
+            .select(["date", "symbol", "close"])
+            .collect()
+        )
+
+        daily_value = (
+            qty_daily.lazy()
+            .join(price_panel.lazy(), on=["date", "symbol"], how="left")
+            .with_columns((pl.col("quantity") * pl.col("close")).alias("value"))
+            .group_by("date")
+            .agg(pl.sum("value").alias("value"))
+            .collect()
+        )
+
+        flows = (
+            tx.lazy()
+            .with_columns(_investable_symbol_expr().alias("is_investable_symbol"))
+            .with_columns(
+                pl.col("symbol").is_in(symbols).alias("is_selected_symbol"),
+            )
+            .with_columns(
+                (pl.col("is_investable_symbol") & pl.col("is_selected_symbol")).alias("is_selected_investable"),
+            )
+            .with_columns(
+                pl.when(pl.col("is_selected_investable") & (pl.col("action") == "BUY"))
+                .then((-pl.col("amount") - pl.col("fees")).clip(lower_bound=0.0))
+                .when(pl.col("is_selected_investable") & (pl.col("action") == "SELL"))
+                .then(-(pl.col("amount") + pl.col("fees")).clip(lower_bound=0.0))
+                .otherwise(0.0)
+                .alias("trade_flow"),
+                pl.when(pl.col("is_selected_investable") & pl.col("action").is_in(["BUY", "SELL"]))
+                .then(-pl.col("fees"))
+                .otherwise(0.0)
+                .alias("trade_fee_flow"),
+                pl.when(pl.lit(has_symbol_filter))
+                .then(
+                    pl.when(pl.col("is_selected_investable"))
+                    .then(pl.col("internal_flow"))
+                    .otherwise(0.0)
+                )
+                .otherwise(pl.col("internal_flow"))
+                .alias("selected_internal_flow"),
+            )
+            .with_columns(
+                pl.when(pl.lit(has_symbol_filter))
+                .then(pl.col("trade_flow"))
+                .otherwise(pl.col("external_flow"))
+                .alias("comparison_flow"),
+            )
+            .group_by("date")
+            .agg(
+                pl.sum("comparison_flow").alias("external_flow"),
+                (pl.sum("selected_internal_flow") + pl.sum("trade_fee_flow")).alias("internal_flow"),
+                pl.sum("trade_flow").alias("trade_flow"),
+            )
+            .collect()
+        )
+
+        base = (
+            calendar.lazy()
+            .join(daily_value.lazy(), on="date", how="left")
+            .join(flows.lazy(), on="date", how="left")
+            .with_columns(
+                pl.col("value").fill_null(0.0),
+                pl.col("external_flow").fill_null(0.0),
+                pl.col("internal_flow").fill_null(0.0),
+                pl.col("trade_flow").fill_null(0.0),
+            )
+            .collect()
+        )
+
+        return self._finalize_series(
+            base.filter((pl.col("date") >= pl.lit(window.start)) & (pl.col("date") <= pl.lit(window.end))),
+            flow_adjust_col="trade_flow",
+        )
+
+    def benchmark_series(
+        self,
+        account: str,
+        benchmark_symbol: str = "SPY",
+        start: date | None = None,
+        end: date | None = None,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> pl.DataFrame:
+        window = self._window_from_data(account, start, end)
+        bounds = self.account_bounds(account)
+        tx = self._transactions(account)
+        investable_tx = self._investable_transactions(account)
+        if tx.is_empty():
+            return _date_range(window.start, window.end).with_columns(
+                pl.lit(0.0).alias("value"),
+                pl.lit(0.0).alias("external_flow"),
+                pl.lit(0.0).alias("internal_flow"),
+                pl.lit(0.0).alias("daily_return"),
+                pl.lit(0.0).alias("drawdown"),
+                pl.lit(0.0).alias("rolling_sharpe_63"),
+            )
+
+        symbols = (
+            investable_tx.filter(pl.col("quantity_delta") != 0)
+            .select("symbol")
+            .unique()
+            .get_column("symbol")
+            .to_list()
+        )
+        if include_symbols:
+            include_upper = {s.upper() for s in include_symbols}
+            symbols = [s for s in symbols if s in include_upper]
+        if exclude_symbols:
+            exclude_upper = {s.upper() for s in exclude_symbols}
+            symbols = [s for s in symbols if s not in exclude_upper]
+        if symbols:
+            investable_tx = investable_tx.filter(pl.col("symbol").is_in(symbols))
+        else:
+            investable_tx = investable_tx.head(0)
+
+        px = (
+            self._prices_for_symbols([benchmark_symbol.upper()], bounds.start, window.end, account="")
+            .select(["date", "close"])
+            .sort("date")
+        )
+        if px.is_empty():
+            return _date_range(window.start, window.end).with_columns(
+                pl.lit(0.0).alias("value"),
+                pl.lit(0.0).alias("external_flow"),
+                pl.lit(0.0).alias("internal_flow"),
+                pl.lit(0.0).alias("daily_return"),
+                pl.lit(0.0).alias("drawdown"),
+                pl.lit(0.0).alias("rolling_sharpe_63"),
+            )
+
+        first_px_date = px.select(pl.col("date").min()).item()
+        flows = (
+            investable_tx.lazy()
+            .with_columns(
+                pl.when(pl.col("action") == "BUY")
+                .then((-pl.col("amount") - pl.col("fees")).clip(lower_bound=0.0))
+                .when(pl.col("action") == "SELL")
+                .then(-(pl.col("amount") + pl.col("fees")).clip(lower_bound=0.0))
+                .otherwise(0.0)
+                .alias("benchmark_flow"),
+                pl.when(pl.col("action").is_in(["BUY", "SELL"]))
+                .then(-pl.col("fees"))
+                .otherwise(0.0)
+                .alias("benchmark_fee_flow"),
+            )
+            .group_by("date")
+            .agg(
+                pl.sum("benchmark_flow").alias("external_flow"),
+                pl.sum("benchmark_fee_flow").alias("internal_flow"),
+            )
+            .sort("date")
+            .collect()
+        )
+
+        pre_flow = 0.0
+        if not flows.is_empty():
+            pre_flow = _safe_float(
+                flows.filter(pl.col("date") < pl.lit(first_px_date)).select(pl.sum("external_flow")).item()
+            )
+        flows = flows.filter(pl.col("date") >= pl.lit(first_px_date))
+
+        if pre_flow != 0.0:
+            seed_row = pl.DataFrame(
+                {"date": [first_px_date], "external_flow": [pre_flow], "internal_flow": [0.0]}
+            )
+            flows = (
+                pl.concat([flows, seed_row], how="vertical_relaxed")
+                .group_by("date")
+                .agg(
+                    pl.sum("external_flow").alias("external_flow"),
+                    pl.sum("internal_flow").alias("internal_flow"),
+                )
+                .sort("date")
+            )
+
+        calendar = _date_range(first_px_date, window.end)
+
+        base = (
+            calendar.lazy()
+            .join(px.lazy(), on="date", how="left")
+            .with_columns(pl.col("close").forward_fill().fill_null(0.0))
+            .join(flows.lazy(), on="date", how="left")
+            .with_columns(pl.col("external_flow").fill_null(0.0), pl.col("internal_flow").fill_null(0.0))
+            .with_columns(
+                pl.when(pl.col("close") > 0)
+                .then(pl.col("external_flow") / pl.col("close"))
+                .otherwise(0.0)
+                .alias("flow_shares")
+            )
+            .with_columns(pl.col("flow_shares").cum_sum().alias("shares"))
+            .with_columns((pl.col("shares") * pl.col("close")).alias("value"))
+            .collect()
+        )
+
+        return self._finalize_series(
+            base.filter((pl.col("date") >= pl.lit(window.start)) & (pl.col("date") <= pl.lit(window.end)))
+        )
+
+    def metrics(
+        self,
+        account: str,
+        start: date | None = None,
+        end: date | None = None,
+        rf_rate: float = 0.0,
+        benchmark: bool = False,
+        benchmark_symbol: str = "SPY",
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> dict[str, float | str | list[dict[str, float | int | str]]]:
+        series = (
+            self.benchmark_series(
+                account,
+                benchmark_symbol=benchmark_symbol,
+                start=start,
+                end=end,
+                include_symbols=include_symbols,
+                exclude_symbols=exclude_symbols,
+            )
+            if benchmark
+            else self.portfolio_series(
+                account,
+                start=start,
+                end=end,
+                include_symbols=include_symbols,
+                exclude_symbols=exclude_symbols,
+            )
+        )
+
+        if series.is_empty():
+            today = date.today()
+            return {
+                "account": account,
+                "start": today,
+                "end": today,
+                "total_return": 0.0,
+                "twr": 0.0,
+                "mwr": 0.0,
+                "annualized_return": 0.0,
+                "volatility": 0.0,
+                "max_drawdown": 0.0,
+                "sharpe": 0.0,
+                "calmar": 0.0,
+                "monthly_returns": [],
+                "rolling_sharpe": [],
+            }
+
+        start_date = series.select(pl.col("date").min()).item()
+        end_date = series.select(pl.col("date").max()).item()
+        initial_value = _safe_float(series.select(pl.col("value").first()).item())
+        final_value = _safe_float(series.select(pl.col("value").last()).item())
+        sum_external = _safe_float(series.select(pl.sum("external_flow")).item())
+
+        twr = float(
+            series.select((pl.col("daily_return") + 1.0).product() - 1.0).item()
+        )
+        total_return = twr
+
+        day_count = max((end_date - start_date).days, 1)
+        annualized = (1.0 + twr) ** (365.25 / day_count) - 1.0 if twr > -1.0 else -1.0
+
+        vol = float(series.select(pl.col("daily_return").std()).item() or 0.0) * sqrt(252.0)
+        sharpe = ((annualized - rf_rate) / vol) if vol > 0 else 0.0
+        max_drawdown = float(series.select(pl.col("drawdown").min()).item() or 0.0)
+        calmar = (annualized / abs(max_drawdown)) if max_drawdown < -1e-9 else 0.0
+
+        external_cf_rows: list[tuple[date, float]] = []
+        internal_cf_rows: list[tuple[date, float]] = []
+        xirr_cashflows: list[tuple[date, float]] = []
+        for row in series.select(["date", "external_flow", "internal_flow"]).iter_rows(named=True):
+            external_amt = float(row["external_flow"])
+            internal_amt = float(row["internal_flow"])
+            if abs(external_amt) > 1e-12:
+                external_cf_rows.append((row["date"], external_amt))
+                xirr_cashflows.append((row["date"], -external_amt))
+            if abs(internal_amt) > 1e-12:
+                internal_cf_rows.append((row["date"], internal_amt))
+                xirr_cashflows.append((row["date"], internal_amt))
+
+        cashflows = [*xirr_cashflows, (end_date, final_value)]
+        mwr = _xirr(cashflows)
+        if mwr == 0.0 and xirr_cashflows:
+            mwr = _modified_dietz(
+                start_date=start_date,
+                end_date=end_date,
+                initial_value=initial_value,
+                final_value=final_value,
+                external_flows=external_cf_rows,
+                internal_flows=internal_cf_rows,
+            )
+
+        monthly = (
+            series.lazy()
+            .with_columns(
+                pl.col("date").dt.year().alias("year"),
+                pl.col("date").dt.month().alias("month"),
+            )
+            .group_by(["year", "month"])
+            .agg(((pl.col("daily_return") + 1.0).product() - 1.0).alias("return"))
+            .sort(["year", "month"])
+            .collect()
+            .to_dicts()
+        )
+
+        rolling = (
+            series.select(["date", "rolling_sharpe_63"])
+            .rename({"rolling_sharpe_63": "value"})
+            .with_columns(pl.col("date").cast(pl.Utf8))
+            .with_columns(pl.col("value").fill_nan(0.0).fill_null(0.0))
+            .to_dicts()
+        )
+
+        return {
+            "account": account,
+            "start": start_date,
+            "end": end_date,
+            "total_return": total_return,
+            "twr": twr,
+            "mwr": mwr,
+            "annualized_return": annualized,
+            "volatility": vol,
+            "max_drawdown": max_drawdown,
+            "sharpe": sharpe,
+            "calmar": calmar,
+            "monthly_returns": monthly,
+            "rolling_sharpe": rolling,
+        }
+
+    def holdings(self, account: str, as_of: date | None = None) -> pl.DataFrame:
+        series = self.portfolio_series(account)
+        if series.is_empty():
+            return pl.DataFrame({
+                "symbol": [],
+                "quantity": [],
+                "close": [],
+                "value": [],
+                "weight": [],
+                "pnl": [],
+                "contribution": [],
+                "first_buy_date": [],
+                "last_trade_date": [],
+            })
+
+        target_date = as_of or series.select(pl.col("date").max()).item()
+        tx = self._investable_transactions(account)
+        holdings_window = self._window_from_data(account, None, target_date)
+
+        symbols = (
+            tx.filter((pl.col("quantity_delta") != 0) & (pl.col("date") <= pl.lit(target_date)))
+            .select("symbol")
+            .unique()
+            .get_column("symbol")
+            .to_list()
+        )
+        if not symbols:
+            return pl.DataFrame({
+                "symbol": [],
+                "quantity": [],
+                "close": [],
+                "value": [],
+                "weight": [],
+                "pnl": [],
+                "contribution": [],
+                "first_buy_date": [],
+                "last_trade_date": [],
+            })
+
+        positions_latest = self._positions_latest(account)
+        latest_snapshot_date = positions_latest.select(pl.col("date").max()).item() if not positions_latest.is_empty() else None
+        if (
+            not positions_latest.is_empty()
+            and latest_snapshot_date is not None
+            and target_date >= latest_snapshot_date
+        ):
+            latest_holdings = (
+                positions_latest.lazy()
+                .filter(pl.col("quantity") > 0)
+                .select(["symbol", "quantity", pl.col("mark_price").alias("close"), pl.col("market_value").alias("value")])
+                .sort("value", descending=True)
+                .collect()
+            )
+            total_value = _safe_float(latest_holdings.select(pl.sum("value")).item())
+            if total_value <= 0:
+                total_value = 1.0
+
+            return (
+                latest_holdings.lazy()
+                .with_columns(
+                    (pl.col("value") / pl.lit(total_value)).alias("weight"),
+                    pl.lit(0.0).alias("pnl"),
+                    pl.lit(0.0).alias("contribution"),
+                )
+                .join(
+                    tx.lazy()
+                    .filter((pl.col("symbol").is_in(symbols)) & (pl.col("date") <= pl.lit(target_date)) & (pl.col("action") == "BUY"))
+                    .group_by("symbol")
+                    .agg(pl.col("date").min().alias("first_buy_date")),
+                    on="symbol",
+                    how="left",
+                )
+                .join(
+                    tx.lazy()
+                    .filter((pl.col("symbol").is_in(symbols)) & (pl.col("date") <= pl.lit(target_date)) & (pl.col("action").is_in(["BUY", "SELL"])))
+                    .group_by("symbol")
+                    .agg(pl.col("date").max().alias("last_trade_date")),
+                    on="symbol",
+                    how="left",
+                )
+                .select(["symbol", "quantity", "close", "value", "weight", "pnl", "contribution", "first_buy_date", "last_trade_date"])
+                .collect()
+            )
+
+        qty = (
+            tx.filter((pl.col("symbol").is_in(symbols)) & (pl.col("date") <= pl.lit(target_date)))
+            .group_by("symbol")
+            .agg(pl.sum("quantity_delta").alias("quantity"))
+            .filter(pl.col("quantity") != 0)
+        )
+
+        px = (
+            self._prices_for_symbols(symbols, holdings_window.start, target_date, account)
+            .lazy()
+            .filter(pl.col("date") <= pl.lit(target_date))
+            .sort(["symbol", "date"])
+            .group_by("symbol")
+            .agg(pl.col("close").last().alias("close"))
+            .collect()
+        )
+
+        pnl_flows = (
+            tx.filter(
+                (pl.col("symbol").is_in(symbols))
+                & (pl.col("date") <= pl.lit(target_date))
+                & (pl.col("action").is_in(["BUY", "SELL", "DIVIDEND", "FEE", "TAX"]))
+            )
+            .group_by("symbol")
+            .agg(pl.sum("amount").alias("flow_sum"))
+        )
+        trade_dates = (
+            tx.filter((pl.col("symbol").is_in(symbols)) & (pl.col("date") <= pl.lit(target_date)))
+            .group_by("symbol")
+            .agg(
+                pl.when(pl.col("action") == "BUY").then(pl.col("date")).otherwise(None).min().alias("first_buy_date"),
+                pl.when(pl.col("action").is_in(["BUY", "SELL"])).then(pl.col("date")).otherwise(None).max().alias("last_trade_date"),
+            )
+        )
+
+        holdings = (
+            qty.lazy()
+            .join(px.lazy(), on="symbol", how="left")
+            .join(pnl_flows.lazy(), on="symbol", how="left")
+            .join(trade_dates.lazy(), on="symbol", how="left")
+            .with_columns(pl.col("close").fill_null(0.0), pl.col("flow_sum").fill_null(0.0))
+            .with_columns(
+                (pl.col("quantity") * pl.col("close")).alias("value"),
+                (pl.col("quantity") * pl.col("close") + pl.col("flow_sum")).alias("pnl"),
+            )
+            .collect()
+        )
+
+        total_value = _safe_float(holdings.select(pl.sum("value")).item())
+        if total_value <= 0:
+            total_value = 1.0
+
+        return (
+            holdings.lazy()
+            .with_columns(
+                (pl.col("value") / pl.lit(total_value)).alias("weight"),
+                (pl.col("pnl") / pl.lit(total_value)).alias("contribution"),
+            )
+            .sort("value", descending=True)
+            .collect()
+        )
+
+    def attribution(
+        self,
+        account: str,
+        start: date | None = None,
+        end: date | None = None,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> dict[str, object]:
+        window = self._window_from_data(account, start, end)
+        tx = self._investable_transactions(account)
+        tx = tx.filter((pl.col("date") >= pl.lit(window.start)) & (pl.col("date") <= pl.lit(window.end)))
+
+        symbols = (
+            tx.filter(pl.col("action").is_in(["BUY", "SELL", "DIVIDEND", "FEE", "TAX"]))
+            .select("symbol")
+            .unique()
+            .get_column("symbol")
+            .to_list()
+        )
+        if include_symbols:
+            include_upper = {s.upper() for s in include_symbols}
+            symbols = [s for s in symbols if s in include_upper]
+        if exclude_symbols:
+            exclude_upper = {s.upper() for s in exclude_symbols}
+            symbols = [s for s in symbols if s not in exclude_upper]
+
+        if not symbols:
+            return {
+                "account": account,
+                "start": window.start,
+                "end": window.end,
+                "total_contribution_value": 0.0,
+                "total_contribution_pct": 0.0,
+                "rows": [],
+            }
+
+        start_px = (
+            self._prices_for_symbols(symbols, window.start, window.end, account)
+            .lazy()
+            .filter(pl.col("date") <= pl.lit(window.start))
+            .sort(["symbol", "date"])
+            .group_by("symbol")
+            .agg(pl.col("close").last().alias("close_start"))
+            .collect()
+        )
+        end_px = (
+            self._prices_for_symbols(symbols, window.start, window.end, account)
+            .lazy()
+            .filter(pl.col("date") <= pl.lit(window.end))
+            .sort(["symbol", "date"])
+            .group_by("symbol")
+            .agg(pl.col("close").last().alias("close_end"))
+            .collect()
+        )
+
+        qty_before_start = (
+            self._investable_transactions(account)
+            .filter((pl.col("symbol").is_in(symbols)) & (pl.col("date") < pl.lit(window.start)))
+            .group_by("symbol")
+            .agg(pl.sum("quantity_delta").alias("qty_start"))
+        )
+
+        qty_end = (
+            self._investable_transactions(account)
+            .filter((pl.col("symbol").is_in(symbols)) & (pl.col("date") <= pl.lit(window.end)))
+            .group_by("symbol")
+            .agg(pl.sum("quantity_delta").alias("qty_end"))
+        )
+
+        flow_sum = (
+            tx.filter(pl.col("symbol").is_in(symbols) & pl.col("action").is_in(["BUY", "SELL", "DIVIDEND", "FEE", "TAX"]))
+            .group_by("symbol")
+            .agg(pl.sum("amount").alias("flow_sum"))
+        )
+
+        rows = (
+            pl.DataFrame({"symbol": symbols})
+            .lazy()
+            .join(qty_before_start.lazy(), on="symbol", how="left")
+            .join(qty_end.lazy(), on="symbol", how="left")
+            .join(start_px.lazy(), on="symbol", how="left")
+            .join(end_px.lazy(), on="symbol", how="left")
+            .join(flow_sum.lazy(), on="symbol", how="left")
+            .with_columns(
+                pl.col("qty_start").fill_null(0.0),
+                pl.col("qty_end").fill_null(0.0),
+                pl.col("close_start").fill_null(0.0),
+                pl.col("close_end").fill_null(0.0),
+                pl.col("flow_sum").fill_null(0.0),
+            )
+            .with_columns(
+                (pl.col("qty_start") * pl.col("close_start")).alias("start_value"),
+                (pl.col("qty_end") * pl.col("close_end")).alias("end_value"),
+            )
+            .with_columns(
+                (pl.col("end_value") - pl.col("start_value") + pl.col("flow_sum")).alias("contribution_value")
+            )
+            .select(["symbol", "contribution_value"])
+            .sort("contribution_value", descending=True)
+            .collect()
+        )
+
+        series = self.portfolio_series(account, start=window.start, end=window.end)
+        initial_value = _safe_float(series.select(pl.col("value").first()).item())
+        final_value = _safe_float(series.select(pl.col("value").last()).item())
+        denom = initial_value if initial_value > 0 else max(final_value, 1.0)
+
+        rows = rows.with_columns((pl.col("contribution_value") / pl.lit(denom)).alias("contribution_pct"))
+        total_contribution_value = _safe_float(rows.select(pl.sum("contribution_value")).item())
+        total_contribution_pct = total_contribution_value / denom
+
+        return {
+            "account": account,
+            "start": window.start,
+            "end": window.end,
+            "total_contribution_value": total_contribution_value,
+            "total_contribution_pct": total_contribution_pct,
+            "rows": rows.to_dicts(),
+        }
+
+    def portfolio_composition(
+        self,
+        account: str,
+        start: date | None = None,
+        end: date | None = None,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> dict[str, object]:
+        window = self._window_from_data(account, start, end)
+        panel = self._daily_symbol_values(
+            account,
+            start=window.start,
+            end=window.end,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
+        if panel.is_empty():
+            return {
+                "account": account,
+                "start": window.start,
+                "end": window.end,
+                "rows": [],
+                "start_snapshot": [],
+                "end_snapshot": [],
+            }
+
+        start_snapshot_date = panel.select(pl.col("date").min()).item()
+        end_snapshot_date = panel.select(pl.col("date").max()).item()
+        start_snapshot = (
+            panel.lazy()
+            .filter(pl.col("date") == pl.lit(start_snapshot_date))
+            .select(["symbol", "value", "weight"])
+            .sort("value", descending=True)
+            .collect()
+        )
+        end_snapshot = (
+            panel.lazy()
+            .filter(pl.col("date") == pl.lit(end_snapshot_date))
+            .select(["symbol", "value", "weight"])
+            .sort("value", descending=True)
+            .collect()
+        )
+
+        return {
+            "account": account,
+            "start": window.start,
+            "end": window.end,
+            "rows": panel.select(["date", "symbol", "value", "weight"]).to_dicts(),
+            "start_snapshot": start_snapshot.to_dicts(),
+            "end_snapshot": end_snapshot.to_dicts(),
+        }
+
+    def portfolio_activity(
+        self,
+        account: str,
+        start: date | None = None,
+        end: date | None = None,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> dict[str, object]:
+        window = self._window_from_data(account, start, end)
+        symbols = self._selected_symbols(
+            account,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+            end=window.end,
+        )
+
+        tx = self._investable_transactions(account).filter(
+            (pl.col("date") >= pl.lit(window.start))
+            & (pl.col("date") <= pl.lit(window.end))
+            & (pl.col("action").is_in(["BUY", "SELL"]))
+        )
+        if symbols:
+            tx = tx.filter(pl.col("symbol").is_in(symbols))
+        else:
+            tx = tx.head(0)
+
+        rows = (
+            tx.lazy()
+            .with_columns(
+                (pl.col("quantity") * pl.col("price")).abs().alias("gross_value"),
+                pl.col("amount").alias("net_cash"),
+            )
+            .select(["date", "symbol", "action", "quantity", "price", "gross_value", "net_cash", "currency"])
+            .sort(["date", "symbol"], descending=[True, False])
+            .collect()
+        )
+
+        return {
+            "account": account,
+            "start": window.start,
+            "end": window.end,
+            "rows": rows.to_dicts(),
+        }
+
+    def portfolio_changes(
+        self,
+        account: str,
+        start: date | None = None,
+        end: date | None = None,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> dict[str, object]:
+        window = self._window_from_data(account, start, end)
+        tx_all = self._investable_transactions(account)
+
+        symbols = (
+            tx_all.filter(pl.col("date") <= pl.lit(window.end))
+            .select("symbol")
+            .unique()
+            .get_column("symbol")
+            .to_list()
+        )
+        if include_symbols:
+            include_upper = {s.upper() for s in include_symbols}
+            symbols = [s for s in symbols if s in include_upper]
+        if exclude_symbols:
+            exclude_upper = {s.upper() for s in exclude_symbols}
+            symbols = [s for s in symbols if s not in exclude_upper]
+
+        if not symbols:
+            return {"account": account, "start": window.start, "end": window.end, "rows": []}
+
+        start_px = (
+            self._prices_for_symbols(symbols, window.start, window.end, account)
+            .lazy()
+            .filter(pl.col("date") <= pl.lit(window.start))
+            .sort(["symbol", "date"])
+            .group_by("symbol")
+            .agg(pl.col("close").last().alias("close_start"))
+            .collect()
+        )
+        end_px = (
+            self._prices_for_symbols(symbols, window.start, window.end, account)
+            .lazy()
+            .filter(pl.col("date") <= pl.lit(window.end))
+            .sort(["symbol", "date"])
+            .group_by("symbol")
+            .agg(pl.col("close").last().alias("close_end"))
+            .collect()
+        )
+
+        qty_before_start = (
+            tx_all.filter((pl.col("symbol").is_in(symbols)) & (pl.col("date") < pl.lit(window.start)))
+            .group_by("symbol")
+            .agg(pl.sum("quantity_delta").alias("qty_start"))
+        )
+        qty_end = (
+            tx_all.filter((pl.col("symbol").is_in(symbols)) & (pl.col("date") <= pl.lit(window.end)))
+            .group_by("symbol")
+            .agg(pl.sum("quantity_delta").alias("qty_end"))
+        )
+        trades_in_window = (
+            tx_all.filter((pl.col("symbol").is_in(symbols)) & (pl.col("date") >= pl.lit(window.start)) & (pl.col("date") <= pl.lit(window.end)))
+            .with_columns(
+                pl.when(pl.col("action") == "BUY")
+                .then((-pl.col("amount") - pl.col("fees")).clip(lower_bound=0.0))
+                .when(pl.col("action") == "SELL")
+                .then(-(pl.col("amount") + pl.col("fees")).clip(lower_bound=0.0))
+                .otherwise(0.0)
+                .alias("trade_value")
+            )
+            .group_by("symbol")
+            .agg(pl.sum("trade_value").alias("trade_value"))
+        )
+
+        rows = (
+            pl.DataFrame({"symbol": symbols})
+            .lazy()
+            .join(qty_before_start.lazy(), on="symbol", how="left")
+            .join(qty_end.lazy(), on="symbol", how="left")
+            .join(start_px.lazy(), on="symbol", how="left")
+            .join(end_px.lazy(), on="symbol", how="left")
+            .join(trades_in_window.lazy(), on="symbol", how="left")
+            .with_columns(
+                pl.col("qty_start").fill_null(0.0),
+                pl.col("qty_end").fill_null(0.0),
+                pl.col("close_start").fill_null(0.0),
+                pl.col("close_end").fill_null(0.0),
+                pl.col("trade_value").fill_null(0.0),
+            )
+            .with_columns(
+                (pl.col("qty_start") * pl.col("close_start")).alias("value_start"),
+                (pl.col("qty_end") * pl.col("close_end")).alias("value_end"),
+            )
+            .collect()
+        )
+
+        total_start = _safe_float(rows.select(pl.sum("value_start")).item())
+        total_end = _safe_float(rows.select(pl.sum("value_end")).item())
+        total_start = total_start if total_start > 0 else 1.0
+        total_end = total_end if total_end > 0 else 1.0
+
+        rows = (
+            rows.lazy()
+            .with_columns(
+                (pl.col("value_start") / pl.lit(total_start)).alias("weight_start"),
+                (pl.col("value_end") / pl.lit(total_end)).alias("weight_end"),
+            )
+            .with_columns((pl.col("weight_end") - pl.col("weight_start")).alias("weight_change"))
+            .with_columns(
+                pl.when((pl.col("qty_start") == 0) & (pl.col("qty_end") != 0))
+                .then(pl.lit("OPENED"))
+                .when((pl.col("qty_start") != 0) & (pl.col("qty_end") == 0))
+                .then(pl.lit("CLOSED"))
+                .when(pl.col("qty_end").abs() > pl.col("qty_start").abs())
+                .then(pl.lit("INCREASED"))
+                .when(pl.col("qty_end").abs() < pl.col("qty_start").abs())
+                .then(pl.lit("DECREASED"))
+                .otherwise(pl.lit("UNCHANGED"))
+                .alias("status")
+            )
+            .filter((pl.col("trade_value") != 0.0) | (pl.col("weight_change").abs() > 1e-12))
+            .select(
+                [
+                    "symbol",
+                    "qty_start",
+                    "qty_end",
+                    "value_start",
+                    "value_end",
+                    "weight_start",
+                    "weight_end",
+                    "weight_change",
+                    "trade_value",
+                    "status",
+                ]
+            )
+            .sort(["status", "weight_change"], descending=[False, True])
+            .collect()
+        )
+
+        return {
+            "account": account,
+            "start": window.start,
+            "end": window.end,
+            "rows": rows.to_dicts(),
+        }

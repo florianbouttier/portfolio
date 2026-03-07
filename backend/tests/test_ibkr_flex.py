@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from app.core.config import settings
+from app.services.ibkr_flex import parse_flex_positions, parse_flex_transactions, persist_ibkr_sync
+
+
+SAMPLE_FLEX_XML = """
+<FlexQueryResponse>
+  <FlexStatements>
+    <FlexStatement>
+      <Trades>
+        <Trade accountId="U123" symbol="AAPL" tradeDate="2026-03-01" buySell="BUY" quantity="10" tradePrice="200" currency="USD" ibCommission="-1.2" netCash="-2001.2" />
+        <Trade accountId="U123" symbol="MSFT" tradeDate="2026-03-02" buySell="SELL" quantity="2" tradePrice="400" currency="USD" ibCommission="-1.0" netCash="799.0" />
+      </Trades>
+      <CashTransactions>
+        <CashTransaction accountId="U123" reportDate="2026-03-02" amount="500" currency="EUR" description="Bank deposit" />
+        <CashTransaction accountId="U123" reportDate="2026-03-03" amount="-12.5" currency="USD" description="Withholding tax" />
+        <CashTransaction accountId="U123" reportDate="2026-03-03" amount="5" currency="USD" description="Dividend payment" />
+      </CashTransactions>
+      <OpenPositions>
+        <OpenPosition accountId="U123" reportDate="2026-03-03" symbol="AAPL" position="8" markPrice="210" positionValue="1680" currency="USD" />
+      </OpenPositions>
+    </FlexStatement>
+  </FlexStatements>
+</FlexQueryResponse>
+"""
+
+
+def test_parse_flex_transactions_actions() -> None:
+    df = parse_flex_transactions(
+        SAMPLE_FLEX_XML,
+        account_map={"U123": "CTO"},
+        default_account="PEA",
+    )
+
+    assert df.height == 5
+    actions = sorted(df.get_column("action").to_list())
+    assert actions == ["BUY", "DEPOSIT", "DIVIDEND", "SELL", "TAX"]
+    assert set(df.get_column("account").to_list()) == {"CTO"}
+
+
+def test_parse_flex_positions() -> None:
+    positions = parse_flex_positions(SAMPLE_FLEX_XML, account_map={"U123": "PEA"}, default_account="CTO")
+    assert positions.height == 1
+    row = positions.to_dicts()[0]
+    assert row["account"] == "PEA"
+    assert row["symbol"] == "AAPL"
+    assert row["quantity"] == 8.0
+
+
+@pytest.fixture()
+def isolated_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "transactions_parquet", tmp_path / "transactions.parquet")
+    monkeypatch.setattr(settings, "positions_parquet", tmp_path / "positions_latest.parquet")
+    monkeypatch.setattr(settings, "ibkr_dir", tmp_path / "ibkr")
+
+
+def test_persist_ibkr_sync_writes_files(isolated_paths: None) -> None:
+    result = persist_ibkr_sync(
+        SAMPLE_FLEX_XML,
+        account_map={"U123": "CTO"},
+        default_account="CTO",
+    )
+
+    assert result["transactions_upserted"] >= 5
+    assert result["positions_saved"] == 1
+    assert settings.transactions_parquet.exists()
+    assert settings.positions_parquet.exists()
+
+    tx = pl.read_parquet(settings.transactions_parquet)
+    assert tx.height >= 5

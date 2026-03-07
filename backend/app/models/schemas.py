@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+from datetime import date
+from enum import Enum
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+
+class Account(str, Enum):
+    PEA = "PEA"
+    CTO = "CTO"
+
+
+class Action(str, Enum):
+    BUY = "BUY"
+    SELL = "SELL"
+    DIVIDEND = "DIVIDEND"
+    DEPOSIT = "DEPOSIT"
+    WITHDRAWAL = "WITHDRAWAL"
+    FEE = "FEE"
+    TAX = "TAX"
+    SPLIT = "SPLIT"
+
+
+class TransactionIn(BaseModel):
+    date: date
+    account: Account
+    symbol: Optional[str] = None
+    action: Action
+    quantity: Optional[float] = Field(default=0.0)
+    price: Optional[float] = Field(default=0.0)
+    currency: str = "EUR"
+    fees: Optional[float] = Field(default=0.0)
+    fx_rate: Optional[float] = Field(default=1.0)
+    amount: Optional[float] = None
+
+
+class IngestResponse(BaseModel):
+    rows_ingested: int
+    parquet_path: str
+
+
+class SeriesPoint(BaseModel):
+    date: date
+    value: float
+    external_flow: float = 0.0
+    internal_flow: float = 0.0
+    daily_return: float = 0.0
+    drawdown: float = 0.0
+
+
+class PortfolioSeriesResponse(BaseModel):
+    account: Account
+    start: date
+    end: date
+    rows: list[SeriesPoint]
+
+
+class PortfolioBoundsResponse(BaseModel):
+    account: Account
+    start: date
+    end: date
+
+
+class ValueBreakdownRow(BaseModel):
+    currency: str
+    native_value: float
+    value_eur: float
+    value_usd: float
+
+
+class PortfolioSummaryResponse(BaseModel):
+    account: Account
+    as_of: date
+    positions_value_eur: float
+    positions_value_usd: float
+    cash_value_eur: float
+    cash_value_usd: float
+    total_value_eur: float
+    total_value_usd: float
+    positions_rows: list[ValueBreakdownRow]
+    cash_rows: list[ValueBreakdownRow]
+
+
+class MetricsResponse(BaseModel):
+    account: Account
+    start: date
+    end: date
+    total_return: float
+    twr: float
+    mwr: float
+    annualized_return: float
+    volatility: float
+    max_drawdown: float
+    sharpe: float
+    calmar: float
+    monthly_returns: list[dict[str, float | int | str]]
+    rolling_sharpe: list[dict[str, float | str]]
+
+
+class HoldingRow(BaseModel):
+    symbol: str
+    quantity: float
+    close: float
+    value: float
+    weight: float
+    pnl: float
+    contribution: float
+    first_buy_date: date | None = None
+    last_trade_date: date | None = None
+
+
+class HoldingsResponse(BaseModel):
+    account: Account
+    date: date
+    rows: list[HoldingRow]
+
+
+class AttributionRow(BaseModel):
+    symbol: str
+    contribution_value: float
+    contribution_pct: float
+
+
+class AttributionResponse(BaseModel):
+    account: Account
+    start: date
+    end: date
+    total_contribution_value: float
+    total_contribution_pct: float
+    rows: list[AttributionRow]
+
+
+class PortfolioChangeRow(BaseModel):
+    symbol: str
+    qty_start: float
+    qty_end: float
+    value_start: float
+    value_end: float
+    weight_start: float
+    weight_end: float
+    weight_change: float
+    trade_value: float
+    status: str
+
+
+class PortfolioChangesResponse(BaseModel):
+    account: Account
+    start: date
+    end: date
+    rows: list[PortfolioChangeRow]
+
+
+class PortfolioCompositionPoint(BaseModel):
+    date: date
+    symbol: str
+    value: float
+    weight: float
+
+
+class PortfolioCompositionSnapshotRow(BaseModel):
+    symbol: str
+    value: float
+    weight: float
+
+
+class PortfolioCompositionResponse(BaseModel):
+    account: Account
+    start: date
+    end: date
+    rows: list[PortfolioCompositionPoint]
+    start_snapshot: list[PortfolioCompositionSnapshotRow]
+    end_snapshot: list[PortfolioCompositionSnapshotRow]
+
+
+class PortfolioActivityRow(BaseModel):
+    date: date
+    symbol: str
+    action: str
+    quantity: float
+    price: float
+    gross_value: float
+    net_cash: float
+    currency: str
+
+
+class PortfolioActivityResponse(BaseModel):
+    account: Account
+    start: date
+    end: date
+    rows: list[PortfolioActivityRow]
+
+
+class FocusTodayRow(BaseModel):
+    symbol: str
+    quantity: float
+    currency: str
+    previous_close: float
+    current_price: float
+    previous_value: float
+    current_value: float
+    pnl: float
+    return_pct: float
+    contribution_pct: float
+    weight: float
+
+
+class FocusTodaySeriesPoint(BaseModel):
+    timestamp: str
+    portfolio_return: float
+    benchmark_return: float
+    portfolio_value: float
+
+
+class FocusTodayTradeMarker(BaseModel):
+    timestamp: str
+    symbol: str
+    action: str
+    quantity: float
+    price: float
+    portfolio_return: float
+
+
+class FocusTodayResponse(BaseModel):
+    account: Account
+    benchmark: str
+    base_currency: str
+    session: str
+    as_of: str
+    portfolio_return: float
+    benchmark_return: float
+    return_gap: float
+    portfolio_pnl: float
+    benchmark_pnl: float
+    previous_value: float
+    current_value: float
+    benchmark_current_value: float
+    rows: list[FocusTodayRow]
+    series: list[FocusTodaySeriesPoint]
+    trade_markers: list[FocusTodayTradeMarker]
+
+
+class BenchmarkSeriesResponse(BaseModel):
+    account: Account
+    benchmark: str
+    start: date
+    end: date
+    rows: list[SeriesPoint]

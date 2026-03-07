@@ -1,0 +1,209 @@
+export type Account = "CTO" | "PEA";
+
+export interface SeriesPoint {
+  date: string;
+  value: number;
+  external_flow: number;
+  internal_flow: number;
+  daily_return: number;
+  drawdown: number;
+}
+
+export interface PortfolioSeriesResponse {
+  account: Account;
+  start: string;
+  end: string;
+  rows: SeriesPoint[];
+}
+
+export interface PortfolioBoundsResponse {
+  account: Account;
+  start: string;
+  end: string;
+}
+
+export interface ValueBreakdownRow {
+  currency: string;
+  native_value: number;
+  value_eur: number;
+  value_usd: number;
+}
+
+export interface PortfolioSummaryResponse {
+  account: Account;
+  as_of: string;
+  positions_value_eur: number;
+  positions_value_usd: number;
+  cash_value_eur: number;
+  cash_value_usd: number;
+  total_value_eur: number;
+  total_value_usd: number;
+  positions_rows: ValueBreakdownRow[];
+  cash_rows: ValueBreakdownRow[];
+}
+
+export interface MetricsResponse {
+  account: Account;
+  start: string;
+  end: string;
+  total_return: number;
+  twr: number;
+  mwr: number;
+  annualized_return: number;
+  volatility: number;
+  max_drawdown: number;
+  sharpe: number;
+  calmar: number;
+  monthly_returns: Array<{ year: number; month: number; return: number }>;
+  rolling_sharpe: Array<{ date: string; value: number }>;
+}
+
+export interface HoldingRow {
+  symbol: string;
+  quantity: number;
+  close: number;
+  value: number;
+  weight: number;
+  pnl: number;
+  contribution: number;
+  first_buy_date: string | null;
+  last_trade_date: string | null;
+}
+
+export interface HoldingsResponse {
+  account: Account;
+  date: string;
+  rows: HoldingRow[];
+}
+
+export interface AttributionRow {
+  symbol: string;
+  contribution_value: number;
+  contribution_pct: number;
+}
+
+export interface AttributionResponse {
+  account: Account;
+  start: string;
+  end: string;
+  total_contribution_value: number;
+  total_contribution_pct: number;
+  rows: AttributionRow[];
+}
+
+export interface PortfolioChangeRow {
+  symbol: string;
+  qty_start: number;
+  qty_end: number;
+  value_start: number;
+  value_end: number;
+  weight_start: number;
+  weight_end: number;
+  weight_change: number;
+  trade_value: number;
+  status: string;
+}
+
+export interface PortfolioChangesResponse {
+  account: Account;
+  start: string;
+  end: string;
+  rows: PortfolioChangeRow[];
+}
+
+export interface PortfolioCompositionPoint {
+  date: string;
+  symbol: string;
+  value: number;
+  weight: number;
+}
+
+export interface PortfolioCompositionSnapshotRow {
+  symbol: string;
+  value: number;
+  weight: number;
+}
+
+export interface PortfolioCompositionResponse {
+  account: Account;
+  start: string;
+  end: string;
+  rows: PortfolioCompositionPoint[];
+  start_snapshot: PortfolioCompositionSnapshotRow[];
+  end_snapshot: PortfolioCompositionSnapshotRow[];
+}
+
+export interface PortfolioActivityRow {
+  date: string;
+  symbol: string;
+  action: string;
+  quantity: number;
+  price: number;
+  gross_value: number;
+  net_cash: number;
+  currency: string;
+}
+
+export interface PortfolioActivityResponse {
+  account: Account;
+  start: string;
+  end: string;
+  rows: PortfolioActivityRow[];
+}
+
+export interface FocusTodayRow {
+  symbol: string;
+  quantity: number;
+  currency: string;
+  previous_close: number;
+  current_price: number;
+  previous_value: number;
+  current_value: number;
+  pnl: number;
+  return_pct: number;
+  contribution_pct: number;
+  weight: number;
+}
+
+export interface FocusTodaySeriesPoint {
+  timestamp: string;
+  portfolio_return: number;
+  benchmark_return: number;
+  portfolio_value: number;
+}
+
+export interface FocusTodayTradeMarker {
+  timestamp: string;
+  symbol: string;
+  action: string;
+  quantity: number;
+  price: number;
+  portfolio_return: number;
+}
+
+export interface FocusTodayResponse {
+  account: Account;
+  benchmark: string;
+  base_currency: string;
+  session: string;
+  as_of: string;
+  portfolio_return: number;
+  benchmark_return: number;
+  return_gap: number;
+  portfolio_pnl: number;
+  benchmark_pnl: number;
+  previous_value: number;
+  current_value: number;
+  benchmark_current_value: number;
+  rows: FocusTodayRow[];
+  series: FocusTodaySeriesPoint[];
+  trade_markers: FocusTodayTradeMarker[];
+}
+
+export interface BenchmarkSeriesResponse {
+  account: Account;
+  benchmark: string;
+  start: string;
+  end: string;
+  rows: SeriesPoint[];
+}

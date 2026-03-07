@@ -1,0 +1,317 @@
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from app.analytics.engine import AnalyticsEngine
+from app.core.config import settings
+from app.services.ingest import normalize_transactions
+
+
+@pytest.fixture()
+def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tx_path = tmp_path / "transactions.parquet"
+    prices_path = tmp_path / "prices.csv"
+    positions_path = tmp_path / "positions_latest.parquet"
+
+    monkeypatch.setattr(settings, "transactions_parquet", tx_path)
+    monkeypatch.setattr(settings, "prices_path", prices_path)
+    monkeypatch.setattr(settings, "positions_parquet", positions_path)
+
+    raw = pl.DataFrame(
+        {
+            "date": [
+                date(2024, 1, 1),
+                date(2024, 1, 1),
+                date(2024, 1, 3),
+                date(2024, 1, 3),
+                date(2024, 1, 4),
+                date(2024, 1, 5),
+                date(2024, 1, 6),
+            ],
+            "account": ["CTO", "CTO", "CTO", "CTO", "CTO", "CTO", "CTO"],
+            "symbol": ["", "AAA", "", "AAA", "AAA", "", "AAA"],
+            "action": ["DEPOSIT", "BUY", "DEPOSIT", "BUY", "DIVIDEND", "WITHDRAWAL", "SELL"],
+            "quantity": [0, 10, 0, 10, 0, 0, 5],
+            "price": [0, 10, 0, 10, 0, 0, 12],
+            "currency": ["EUR", "EUR", "EUR", "EUR", "EUR", "EUR", "EUR"],
+            "fees": [0, 0, 0, 0, 0, 0, 0],
+            "fx_rate": [1, 1, 1, 1, 1, 1, 1],
+            "amount": [100, None, 100, None, 5, 60, None],
+        }
+    )
+    normalize_transactions(raw).write_parquet(tx_path)
+
+    prices = pl.DataFrame(
+        {
+            "date": [
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 4),
+                date(2024, 1, 5),
+                date(2024, 1, 6),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 4),
+                date(2024, 1, 5),
+                date(2024, 1, 6),
+            ],
+            "symbol": ["AAA", "AAA", "AAA", "AAA", "AAA", "AAA", "SPY", "SPY", "SPY", "SPY", "SPY", "SPY"],
+            "close": [10.0, 11.0, 11.0, 12.0, 12.0, 12.0, 100.0, 102.0, 102.0, 103.0, 103.0, 104.0],
+            "currency": ["EUR"] * 12,
+        }
+    )
+    prices.write_csv(prices_path)
+
+    pl.DataFrame(
+        {
+            "date": [],
+            "account": [],
+            "account_id": [],
+            "symbol": [],
+            "quantity": [],
+            "mark_price": [],
+            "market_value": [],
+            "currency": [],
+        }
+    ).write_parquet(positions_path)
+
+
+def test_normalize_buy_amount_sign() -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1)],
+            "account": ["CTO"],
+            "symbol": ["AAA"],
+            "action": ["BUY"],
+            "quantity": [2],
+            "price": [10],
+            "fees": [1],
+        }
+    )
+    normalized = normalize_transactions(raw)
+    assert normalized.select("amount").item() == -21.0
+
+
+def test_normalize_sell_amount_sign() -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1)],
+            "account": ["CTO"],
+            "symbol": ["AAA"],
+            "action": ["SELL"],
+            "quantity": [2],
+            "price": [10],
+            "fees": [1],
+        }
+    )
+    normalized = normalize_transactions(raw)
+    assert normalized.select("amount").item() == 19.0
+
+
+def test_normalize_external_flows() -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 2)],
+            "account": ["CTO", "CTO"],
+            "action": ["DEPOSIT", "WITHDRAWAL"],
+            "amount": [100.0, 35.0],
+        }
+    )
+    normalized = normalize_transactions(raw)
+    assert normalized["external_flow"].to_list() == [100.0, -35.0]
+
+
+def test_portfolio_series_flow_adjustment(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    series = engine.portfolio_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 4))
+
+    day2 = series.filter(pl.col("date") == pl.lit(date(2024, 1, 2))).to_dicts()[0]
+    day3 = series.filter(pl.col("date") == pl.lit(date(2024, 1, 3))).to_dicts()[0]
+
+    assert pytest.approx(day2["daily_return"], rel=1e-9) == 0.10
+    assert day3["daily_return"] < 0.11
+
+
+def test_portfolio_series_drawdown_negative(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    series = engine.portfolio_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))
+    assert series.select(pl.col("drawdown").min()).item() <= 0.0
+
+
+def test_portfolio_series_keeps_opening_positions_when_start_changes(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    full = engine.portfolio_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))
+    sliced = engine.portfolio_series("CTO", start=date(2024, 1, 4), end=date(2024, 1, 6))
+
+    assert full.select(pl.col("value").last()).item() == sliced.select(pl.col("value").last()).item()
+    assert sliced.select(pl.col("value").first()).item() > 0
+
+
+def test_metrics_contains_twr_and_mwr(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    metrics = engine.metrics("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))
+    assert "twr" in metrics
+    assert "mwr" in metrics
+    assert isinstance(metrics["twr"], float)
+
+
+def test_metrics_monthly_returns_present(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    metrics = engine.metrics("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))
+    assert len(metrics["monthly_returns"]) == 1
+
+
+def test_benchmark_series_has_values(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    series = engine.benchmark_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))
+    assert series.height == 6
+    assert series.select(pl.col("value").max()).item() > 0
+
+
+def test_benchmark_series_follows_trade_timing_not_cash_deposits(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    series = engine.benchmark_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))
+
+    day5 = series.filter(pl.col("date") == pl.lit(date(2024, 1, 5))).to_dicts()[0]
+    day6 = series.filter(pl.col("date") == pl.lit(date(2024, 1, 6))).to_dicts()[0]
+
+    assert day5["external_flow"] == 0.0
+    assert day6["external_flow"] < 0.0
+
+
+def test_benchmark_series_keeps_opening_shares_when_start_changes(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    full = engine.benchmark_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))
+    sliced = engine.benchmark_series("CTO", start=date(2024, 1, 4), end=date(2024, 1, 6))
+
+    assert full.select(pl.col("value").last()).item() == sliced.select(pl.col("value").last()).item()
+    assert sliced.select(pl.col("value").first()).item() > 0
+
+
+def test_holdings_shape(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    holdings = engine.holdings("CTO", as_of=date(2024, 1, 6))
+    assert holdings.height == 1
+    row = holdings.to_dicts()[0]
+    assert row["symbol"] == "AAA"
+    assert row["quantity"] == 15.0
+    assert row["first_buy_date"] == date(2024, 1, 1)
+    assert row["last_trade_date"] == date(2024, 1, 6)
+
+
+def test_attribution_reconciles_sign(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    result = engine.attribution("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))
+    assert len(result["rows"]) == 1
+    assert result["total_contribution_value"] > 0
+
+
+def test_symbol_filters_apply_to_metrics_and_benchmark(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    metrics = engine.metrics(
+        "CTO",
+        start=date(2024, 1, 1),
+        end=date(2024, 1, 6),
+        include_symbols=["AAA"],
+    )
+    benchmark = engine.benchmark_series(
+        "CTO",
+        start=date(2024, 1, 1),
+        end=date(2024, 1, 6),
+        include_symbols=["AAA"],
+    )
+
+    assert metrics["twr"] != 0.0
+    assert benchmark.select(pl.col("value").last()).item() > 0.0
+
+
+def test_portfolio_changes_detects_resizing(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    payload = engine.portfolio_changes("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))
+
+    assert payload["rows"]
+    assert payload["rows"][0]["symbol"] == "AAA"
+
+
+def test_portfolio_composition_has_snapshots(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    payload = engine.portfolio_composition("CTO", start=date(2024, 1, 4), end=date(2024, 1, 6))
+
+    assert payload["rows"]
+    assert payload["start_snapshot"][0]["symbol"] == "AAA"
+    assert payload["end_snapshot"][0]["weight"] == pytest.approx(1.0)
+
+
+def test_portfolio_activity_returns_buys_and_sells(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    payload = engine.portfolio_activity("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))
+
+    assert len(payload["rows"]) == 3
+    assert payload["rows"][0]["action"] in {"BUY", "SELL"}
+
+
+def test_portfolio_empty_account_returns_zeros(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    series = engine.portfolio_series("PEA", start=date(2024, 1, 1), end=date(2024, 1, 3))
+    assert series.select(pl.col("value").sum()).item() == 0.0
+
+
+def test_portfolio_summary_returns_positions_and_cash_breakdown(
+    isolated_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 1), date(2024, 1, 2)],
+            "account": ["CTO", "CTO", "CTO"],
+            "symbol": ["", "AAA", "EUR.USD"],
+            "action": ["DEPOSIT", "BUY", "SELL"],
+            "quantity": [0.0, 5.0, 10.0],
+            "price": [0.0, 10.0, 1.2],
+            "currency": ["EUR", "EUR", "USD"],
+            "fees": [0.0, 0.0, 0.0],
+            "fx_rate": [1.0, 1.0, 1.0],
+            "amount": [100.0, None, 0.0],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+    pl.DataFrame(
+        {
+            "date": [date(2024, 1, 6)],
+            "account": ["CTO"],
+            "account_id": ["U1"],
+            "symbol": ["AAA"],
+            "quantity": [5.0],
+            "mark_price": [11.0],
+            "market_value": [55.0],
+            "currency": ["EUR"],
+        }
+    ).write_parquet(settings.positions_parquet)
+
+    def fake_fx_rate(from_currency: str, to_currency: str, _cache: dict[tuple[str, str], float]) -> float:
+        if from_currency == to_currency:
+            return 1.0
+        if from_currency == "EUR" and to_currency == "USD":
+            return 2.0
+        if from_currency == "USD" and to_currency == "EUR":
+            return 0.5
+        raise AssertionError(f"Unexpected FX pair {from_currency}->{to_currency}")
+
+    monkeypatch.setattr("app.analytics.engine._live_fx_rate", fake_fx_rate)
+
+    engine = AnalyticsEngine()
+    payload = engine.portfolio_summary("CTO")
+
+    assert payload["positions_value_eur"] == 55.0
+    assert payload["positions_value_usd"] == 110.0
+    assert payload["cash_value_eur"] == pytest.approx(46.0)
+    assert payload["cash_value_usd"] == pytest.approx(92.0)
+    assert payload["total_value_eur"] == pytest.approx(101.0)
+    assert payload["total_value_usd"] == pytest.approx(202.0)
+    assert payload["cash_rows"][0]["currency"] == "EUR"

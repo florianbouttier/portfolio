@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from app.core.config import settings
+from app.services.ingest import normalize_transactions
+from app.services.live_valuation import current_holdings_from_transactions, live_portfolio_value, portfolio_focus_today
+
+
+@pytest.fixture()
+def isolated_transactions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tx_path = tmp_path / "transactions.parquet"
+    pos_path = tmp_path / "positions_latest.parquet"
+    monkeypatch.setattr(settings, "transactions_parquet", tx_path)
+    monkeypatch.setattr(settings, "positions_parquet", pos_path)
+
+    raw = pl.DataFrame(
+        {
+            "date": [date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 3)],
+            "account": ["CTO", "CTO", "CTO"],
+            "symbol": ["AAPL", "AAPL", "MSFT"],
+            "action": ["BUY", "SELL", "BUY"],
+            "quantity": [10, 2, 1],
+            "price": [200, 210, 400],
+            "currency": ["USD", "USD", "USD"],
+            "fees": [0, 0, 0],
+            "fx_rate": [1, 1, 1],
+        }
+    )
+
+    normalize_transactions(raw).write_parquet(tx_path)
+
+
+def test_current_holdings_from_transactions(isolated_transactions: None) -> None:
+    holdings = current_holdings_from_transactions(account="CTO")
+    rows = {r["symbol"]: r["quantity"] for r in holdings.to_dicts()}
+    assert rows["AAPL"] == 8.0
+    assert rows["MSFT"] == 1.0
+
+
+def test_live_portfolio_value_uses_fx(monkeypatch: pytest.MonkeyPatch, isolated_transactions: None) -> None:
+    def fake_prices(symbols: list[str]) -> dict[str, float]:
+        out: dict[str, float] = {}
+        for symbol in symbols:
+            if symbol == "AAPL":
+                out[symbol] = 250.0
+            elif symbol == "MSFT":
+                out[symbol] = 450.0
+            elif symbol == "USDEUR=X":
+                out[symbol] = 0.9
+            else:
+                out[symbol] = 1.0
+        return out
+
+    monkeypatch.setattr("app.services.live_valuation._fetch_last_prices", fake_prices)
+
+    rows, total = live_portfolio_value(base_currency="EUR", account="CTO")
+    assert len(rows) == 2
+
+    expected = (8 * 250 * 0.9) + (1 * 450 * 0.9)
+    assert total == pytest.approx(expected, rel=1e-9)
+
+
+def test_portfolio_focus_today_uses_previous_close_and_live_quote(
+    monkeypatch: pytest.MonkeyPatch,
+    isolated_transactions: None,
+) -> None:
+    pl.DataFrame(
+        {
+            "date": [date(2026, 1, 3), date(2026, 1, 3)],
+            "account": ["CTO", "CTO"],
+            "account_id": ["U1", "U1"],
+            "symbol": ["AAPL", "MSFT"],
+            "quantity": [8.0, 1.0],
+            "mark_price": [250.0, 450.0],
+            "market_value": [2000.0, 450.0],
+            "currency": ["USD", "USD"],
+        }
+    ).write_parquet(settings.positions_parquet)
+
+    def fake_quotes(_symbols: list[str]) -> dict[str, dict[str, object]]:
+        return {
+            "AAPL": {
+                "symbol": "AAPL",
+                "currency": "USD",
+                "previousClose": 100.0,
+                "regularMarketPrice": 110.0,
+                "marketState": "REGULAR",
+                "regularMarketTime": 1760000000,
+            },
+            "MSFT": {
+                "symbol": "MSFT",
+                "currency": "USD",
+                "previousClose": 200.0,
+                "regularMarketPrice": 190.0,
+                "marketState": "REGULAR",
+                "regularMarketTime": 1760000000,
+            },
+            "SPY": {
+                "symbol": "SPY",
+                "currency": "USD",
+                "previousClose": 500.0,
+                "regularMarketPrice": 525.0,
+                "marketState": "REGULAR",
+                "regularMarketTime": 1760000000,
+            },
+            "USDEUR=X": {
+                "symbol": "USDEUR=X",
+                "previousClose": 0.9,
+                "regularMarketPrice": 1.0,
+                "marketState": "REGULAR",
+                "regularMarketTime": 1760000000,
+            },
+        }
+
+    monkeypatch.setattr("app.services.live_valuation._fetch_quote_payload_http", fake_quotes)
+
+    payload = portfolio_focus_today(account="CTO", benchmark_symbol="SPY", base_currency="EUR")
+
+    assert payload["session"] == "regular"
+    assert payload["portfolio_return"] == pytest.approx((1070.0 / 900.0) - 1.0)
+    assert payload["benchmark_return"] == pytest.approx(((525.0 * 1.0) / (500.0 * 0.9)) - 1.0)
+    assert payload["rows"][0]["symbol"] == "AAPL"
