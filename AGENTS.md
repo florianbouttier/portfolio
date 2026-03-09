@@ -45,6 +45,13 @@ Extra scripts:
 - Frontend dependencies live in `frontend/node_modules/`.
 - The repo can use local runtimes under `.tools/` when the machine is missing Python 3.11+ or Node.js.
 - Root `.env` is used for IBKR-related secrets. Never commit it.
+- Data storage is split by source:
+  - manual CSV uploads: `data/parquet/transactions.parquet`
+  - demo/sample transactions: `data/parquet/transactions_sample.parquet`
+  - IBKR transactions: `data/parquet/transactions_ibkr.parquet`
+  - IBKR position history: `data/parquet/positions_history.parquet`
+  - derived current snapshot: `data/parquet/positions_current.parquet`
+  - derived daily position diffs: `data/parquet/positions_daily_diffs.parquet`
 - Default ports are defined by `Makefile`:
   - backend: `8001`
   - frontend: `5173`
@@ -60,6 +67,8 @@ Extra scripts:
 - When touching frontend behavior, run `cd frontend && npm run build` when feasible.
 - If a change affects both sides of the app, validate both backend tests and frontend build when practical.
 - Keep docs aligned with actual defaults. If you notice drift, fix it in the same change when it is cheap and safe.
+- Do not mix demo data and IBKR data in the same parquet. Preserve the separation above.
+- Treat `positions_history.parquet` as the source of truth for daily portfolio snapshots.
 
 ## Git Workflow
 

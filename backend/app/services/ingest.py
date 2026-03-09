@@ -23,6 +23,8 @@ TRANSACTION_SCHEMA = {
     "is_external_flow": pl.Boolean,
     "external_flow": pl.Float64,
     "internal_flow": pl.Float64,
+    "source": pl.Utf8,
+    "source_id": pl.Utf8,
 }
 
 
@@ -50,6 +52,8 @@ def _ensure_columns(df: pl.DataFrame) -> pl.DataFrame:
         "fees": pl.lit(0.0),
         "fx_rate": pl.lit(1.0),
         "amount": pl.lit(None, dtype=pl.Float64),
+        "source": pl.lit("MANUAL"),
+        "source_id": pl.lit(""),
     }
     for col, expr in defaults.items():
         if col not in df.columns:
@@ -102,6 +106,8 @@ def normalize_transactions(raw: pl.DataFrame) -> pl.DataFrame:
             pl.col("fees").cast(pl.Float64).fill_null(0.0),
             pl.col("fx_rate").cast(pl.Float64).fill_null(1.0),
             pl.col("amount").cast(pl.Float64),
+            pl.col("source").cast(pl.Utf8).fill_null("MANUAL").str.to_uppercase(),
+            pl.col("source_id").cast(pl.Utf8).fill_null(""),
         )
         .filter(pl.col("action").is_in(list(ACTION_SET)))
         .with_columns(

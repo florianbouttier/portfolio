@@ -14,9 +14,15 @@ from app.services.live_valuation import current_holdings_from_transactions, live
 @pytest.fixture()
 def isolated_transactions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tx_path = tmp_path / "transactions.parquet"
-    pos_path = tmp_path / "positions_latest.parquet"
+    pos_path = tmp_path / "positions_history.parquet"
+    current_pos_path = tmp_path / "positions_current.parquet"
+    ibkr_tx_path = tmp_path / "transactions_ibkr.parquet"
+    sample_tx_path = tmp_path / "transactions_sample.parquet"
     monkeypatch.setattr(settings, "transactions_parquet", tx_path)
+    monkeypatch.setattr(settings, "sample_transactions_parquet", sample_tx_path)
+    monkeypatch.setattr(settings, "ibkr_transactions_parquet", ibkr_tx_path)
     monkeypatch.setattr(settings, "positions_parquet", pos_path)
+    monkeypatch.setattr(settings, "positions_current_parquet", current_pos_path)
 
     raw = pl.DataFrame(
         {
@@ -69,7 +75,7 @@ def test_portfolio_focus_today_uses_previous_close_and_live_quote(
     monkeypatch: pytest.MonkeyPatch,
     isolated_transactions: None,
 ) -> None:
-    pl.DataFrame(
+    positions = pl.DataFrame(
         {
             "date": [date(2026, 1, 3), date(2026, 1, 3)],
             "account": ["CTO", "CTO"],
@@ -80,7 +86,9 @@ def test_portfolio_focus_today_uses_previous_close_and_live_quote(
             "market_value": [2000.0, 450.0],
             "currency": ["USD", "USD"],
         }
-    ).write_parquet(settings.positions_parquet)
+    )
+    positions.write_parquet(settings.positions_parquet)
+    positions.write_parquet(settings.positions_current_parquet)
 
     def fake_quotes(_symbols: list[str]) -> dict[str, dict[str, object]]:
         return {

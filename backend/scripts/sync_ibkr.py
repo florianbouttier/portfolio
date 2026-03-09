@@ -78,8 +78,10 @@ def cmd_sync(args: argparse.Namespace) -> None:
     )
 
     print(json.dumps(result, indent=2))
-    print(f"transactions parquet: {settings.transactions_parquet}")
-    print(f"positions parquet: {settings.positions_parquet}")
+    print(f"ibkr transactions parquet: {settings.ibkr_transactions_parquet}")
+    print(f"positions history parquet: {settings.positions_parquet}")
+    print(f"positions current parquet: {settings.positions_current_parquet}")
+    print(f"positions daily diffs parquet: {settings.positions_daily_diffs_parquet}")
 
 
 def cmd_live_value(args: argparse.Namespace) -> None:

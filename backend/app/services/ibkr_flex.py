@@ -13,6 +13,7 @@ import polars as pl
 
 from app.core.config import settings
 from app.services.ingest import normalize_transactions
+from app.services.portfolio_data import build_current_positions_frame, build_position_daily_diffs_frame, read_positions_history
 from app.services.storage import upsert_parquet
 
 SEND_REQUEST_URL = "https://gdcdyn.interactivebrokers.com/Universal/servlet/FlexStatementService.SendRequest"
@@ -78,6 +79,14 @@ def _pick(attrs: dict[str, str], *keys: str) -> str:
         if val:
             return val
     return ""
+
+
+def _ibkr_row_id(prefix: str, attrs: dict[str, str], *fallback_parts: object) -> str:
+    external_id = _pick(attrs, "transactionID", "tradeID", "ibExecID", "extExecID", "serialNumber")
+    if external_id:
+        return f"{prefix}:{external_id}"
+    joined = ":".join(str(part) for part in fallback_parts)
+    return f"{prefix}:{joined}"
 
 
 def fetch_flex_statement_xml(
@@ -185,6 +194,17 @@ def parse_flex_transactions(
             continue
 
         account_id = _pick(attrs, "accountId", "acctId", "account")
+        source_id = _ibkr_row_id(
+            "TRADE",
+            attrs,
+            account_id,
+            trade_date.isoformat(),
+            symbol.upper(),
+            action,
+            qty,
+            price,
+            amount,
+        )
 
         rows.append(
             {
@@ -198,6 +218,8 @@ def parse_flex_transactions(
                 "fees": fees,
                 "fx_rate": 1.0,
                 "amount": amount,
+                "source": "IBKR_FLEX",
+                "source_id": source_id,
             }
         )
 
@@ -218,6 +240,15 @@ def parse_flex_transactions(
         description = _pick(attrs, "description", "type")
         symbol = _pick(attrs, "symbol", "underlyingSymbol")
         currency = _pick(attrs, "currency") or "USD"
+        source_id = _ibkr_row_id(
+            "CASH",
+            attrs,
+            account_id,
+            cash_date.isoformat(),
+            description,
+            amount,
+            currency.upper(),
+        )
 
         rows.append(
             {
@@ -231,6 +262,8 @@ def parse_flex_transactions(
                 "fees": 0.0,
                 "fx_rate": 1.0,
                 "amount": amount,
+                "source": "IBKR_FLEX",
+                "source_id": source_id,
             }
         )
 
@@ -328,16 +361,42 @@ def persist_ibkr_sync(
     tx_count = 0
     if raw_tx.height > 0:
         normalized = normalize_transactions(raw_tx)
-        upsert_parquet(settings.transactions_parquet, normalized, ["date", "account", "symbol", "action"])
+        upsert_parquet(
+            settings.ibkr_transactions_parquet,
+            normalized,
+            ["date", "account", "symbol", "action"],
+            subset=["source", "source_id"],
+        )
         tx_count = normalized.height
 
-    pos_count = 0
+    history_count = 0
+    current_count = 0
     if positions.height > 0:
-        settings.ibkr_dir.mkdir(parents=True, exist_ok=True)
-        positions.sort(["account", "symbol"]).write_parquet(settings.positions_parquet)
-        pos_count = positions.height
+        upsert_parquet(
+            settings.positions_parquet,
+            positions,
+            ["date", "account", "symbol"],
+            subset=["date", "account_id", "symbol"],
+        )
+        history = read_positions_history()
+        current = build_current_positions_frame(history)
+        diffs = build_position_daily_diffs_frame(history)
+
+        current.write_parquet(settings.positions_current_parquet)
+        diffs.write_parquet(settings.positions_daily_diffs_parquet)
+
+        history_count = positions.height
+        current_count = current.height
+
+    latest_snapshot_date = None
+    if settings.positions_current_parquet.exists():
+        current = pl.read_parquet(settings.positions_current_parquet)
+        if not current.is_empty():
+            latest_snapshot_date = current.select(pl.col("date").max()).item()
 
     return {
         "transactions_upserted": tx_count,
-        "positions_saved": pos_count,
+        "positions_saved": current_count,
+        "positions_history_upserted": history_count,
+        "latest_snapshot_date": latest_snapshot_date.isoformat() if latest_snapshot_date else "",
     }

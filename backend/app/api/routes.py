@@ -15,6 +15,7 @@ from app.models.schemas import (
     HoldingsResponse,
     IngestResponse,
     MetricsResponse,
+    PositionDiffResponse,
     PortfolioActivityResponse,
     PortfolioBoundsResponse,
     PortfolioChangesResponse,
@@ -23,6 +24,7 @@ from app.models.schemas import (
     PortfolioSummaryResponse,
 )
 from app.services.ingest import ingest_transactions_csv
+from app.services.portfolio_data import read_latest_position_diffs
 from app.services.live_valuation import portfolio_focus_today
 
 
@@ -233,6 +235,34 @@ def get_portfolio_changes(
         exclude_symbols=exclude_symbols,
     )
     return PortfolioChangesResponse(**payload)
+
+
+@router.get("/portfolio/position-diffs", response_model=PositionDiffResponse)
+def get_portfolio_position_diffs(
+    account: str = Query(default="CTO"),
+) -> PositionDiffResponse:
+    account = account.upper()
+    rows = read_latest_position_diffs(account=account)
+    if rows.is_empty():
+        today = date.today()
+        return PositionDiffResponse(account=account, date=today, previous_date=today, rows=[])
+
+    snapshot_date = rows.select(pl.col("date").max()).item()
+    previous_date = rows.select(pl.col("previous_date").max()).item()
+    payload_rows = rows.select(
+        [
+            "symbol",
+            "previous_quantity",
+            "quantity",
+            "quantity_delta",
+            "previous_market_value",
+            "market_value",
+            "market_value_delta",
+            "status",
+            "currency",
+        ]
+    ).to_dicts()
+    return PositionDiffResponse(account=account, date=snapshot_date, previous_date=previous_date, rows=payload_rows)
 
 
 @router.get("/benchmark/series", response_model=BenchmarkSeriesResponse)

@@ -11,5 +11,7 @@ frontend/*.tsbuildinfo
 frontend/vite.config.js
 frontend/vite.config.d.ts
 data/parquet/*.parquet
+data/parquet/legacy/
+data/ibkr/flex_statement_*.xml
 .tools/
 .DS_Store

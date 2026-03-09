@@ -10,7 +10,11 @@ class Settings(BaseModel):
     ibkr_dir: Path = data_dir / "ibkr"
     prices_path: Path = data_dir / "prices" / "prices.csv"
     transactions_parquet: Path = parquet_dir / "transactions.parquet"
-    positions_parquet: Path = parquet_dir / "positions_latest.parquet"
+    sample_transactions_parquet: Path = parquet_dir / "transactions_sample.parquet"
+    ibkr_transactions_parquet: Path = parquet_dir / "transactions_ibkr.parquet"
+    positions_parquet: Path = parquet_dir / "positions_history.parquet"
+    positions_current_parquet: Path = parquet_dir / "positions_current.parquet"
+    positions_daily_diffs_parquet: Path = parquet_dir / "positions_daily_diffs.parquet"
 
 
 settings = Settings()

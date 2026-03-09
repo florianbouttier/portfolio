@@ -14,12 +14,18 @@ from app.services.ingest import normalize_transactions
 @pytest.fixture()
 def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tx_path = tmp_path / "transactions.parquet"
+    sample_tx_path = tmp_path / "transactions_sample.parquet"
+    ibkr_tx_path = tmp_path / "transactions_ibkr.parquet"
     prices_path = tmp_path / "prices.csv"
-    positions_path = tmp_path / "positions_latest.parquet"
+    positions_path = tmp_path / "positions_history.parquet"
+    positions_current_path = tmp_path / "positions_current.parquet"
 
     monkeypatch.setattr(settings, "transactions_parquet", tx_path)
+    monkeypatch.setattr(settings, "sample_transactions_parquet", sample_tx_path)
+    monkeypatch.setattr(settings, "ibkr_transactions_parquet", ibkr_tx_path)
     monkeypatch.setattr(settings, "prices_path", prices_path)
     monkeypatch.setattr(settings, "positions_parquet", positions_path)
+    monkeypatch.setattr(settings, "positions_current_parquet", positions_current_path)
 
     raw = pl.DataFrame(
         {
@@ -80,6 +86,18 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             "currency": [],
         }
     ).write_parquet(positions_path)
+    pl.DataFrame(
+        {
+            "date": [],
+            "account": [],
+            "account_id": [],
+            "symbol": [],
+            "quantity": [],
+            "mark_price": [],
+            "market_value": [],
+            "currency": [],
+        }
+    ).write_parquet(positions_current_path)
 
 
 def test_normalize_buy_amount_sign() -> None:
@@ -281,7 +299,7 @@ def test_portfolio_summary_returns_positions_and_cash_breakdown(
         }
     )
     normalize_transactions(raw).write_parquet(settings.transactions_parquet)
-    pl.DataFrame(
+    positions = pl.DataFrame(
         {
             "date": [date(2024, 1, 6)],
             "account": ["CTO"],
@@ -292,7 +310,9 @@ def test_portfolio_summary_returns_positions_and_cash_breakdown(
             "market_value": [55.0],
             "currency": ["EUR"],
         }
-    ).write_parquet(settings.positions_parquet)
+    )
+    positions.write_parquet(settings.positions_parquet)
+    positions.write_parquet(settings.positions_current_parquet)
 
     def fake_fx_rate(from_currency: str, to_currency: str, _cache: dict[tuple[str, str], float]) -> float:
         if from_currency == to_currency:
@@ -315,3 +335,75 @@ def test_portfolio_summary_returns_positions_and_cash_breakdown(
     assert payload["total_value_eur"] == pytest.approx(101.0)
     assert payload["total_value_usd"] == pytest.approx(202.0)
     assert payload["cash_rows"][0]["currency"] == "EUR"
+
+
+def test_engine_uses_demo_transactions_only_when_real_sources_are_empty(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "transactions_parquet", tmp_path / "transactions.parquet")
+    monkeypatch.setattr(settings, "sample_transactions_parquet", tmp_path / "transactions_sample.parquet")
+    monkeypatch.setattr(settings, "ibkr_transactions_parquet", tmp_path / "transactions_ibkr.parquet")
+    monkeypatch.setattr(settings, "positions_parquet", tmp_path / "positions_history.parquet")
+    monkeypatch.setattr(settings, "positions_current_parquet", tmp_path / "positions_current.parquet")
+    monkeypatch.setattr(settings, "prices_path", tmp_path / "prices.csv")
+
+    normalize_transactions(
+        pl.DataFrame(
+            {
+                "date": [date(2024, 1, 1), date(2024, 1, 2)],
+                "account": ["CTO", "CTO"],
+                "symbol": ["", "AAA"],
+                "action": ["DEPOSIT", "BUY"],
+                "quantity": [0.0, 1.0],
+                "price": [0.0, 10.0],
+                "currency": ["EUR", "EUR"],
+                "fees": [0.0, 0.0],
+                "fx_rate": [1.0, 1.0],
+                "amount": [100.0, None],
+                "source": ["DEMO", "DEMO"],
+            }
+        )
+    ).write_parquet(settings.sample_transactions_parquet)
+
+    pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 2)],
+            "symbol": ["AAA", "AAA"],
+            "close": [10.0, 10.0],
+            "currency": ["EUR", "EUR"],
+        }
+    ).write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    assert engine.account_bounds("CTO").start == date(2024, 1, 1)
+
+    normalize_transactions(
+        pl.DataFrame(
+            {
+                "date": [date(2025, 1, 1), date(2025, 1, 2)],
+                "account": ["CTO", "CTO"],
+                "symbol": ["", "BBB"],
+                "action": ["DEPOSIT", "BUY"],
+                "quantity": [0.0, 2.0],
+                "price": [0.0, 20.0],
+                "currency": ["EUR", "EUR"],
+                "fees": [0.0, 0.0],
+                "fx_rate": [1.0, 1.0],
+                "amount": [500.0, None],
+            }
+        )
+    ).write_parquet(settings.transactions_parquet)
+
+    pl.DataFrame(
+        {
+            "date": [date(2025, 1, 1), date(2025, 1, 2)],
+            "symbol": ["BBB", "BBB"],
+            "close": [20.0, 20.0],
+            "currency": ["EUR", "EUR"],
+        }
+    ).write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    bounds = engine.account_bounds("CTO")
+    assert bounds.start == date(2025, 1, 1)

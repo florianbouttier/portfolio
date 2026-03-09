@@ -13,8 +13,7 @@ import xml.etree.ElementTree as ET
 import polars as pl
 
 from app.core.config import settings
-from app.services.ingest import TRANSACTION_SCHEMA
-from app.services.storage import read_parquet_or_empty
+from app.services.portfolio_data import read_current_positions, read_transaction_ledger
 
 try:
     import yfinance as yf
@@ -365,9 +364,7 @@ def _latest_flex_statement_path() -> Path | None:
 
 
 def _account_id_map_from_positions() -> dict[str, str]:
-    if not settings.positions_parquet.exists():
-        return {}
-    positions = pl.read_parquet(settings.positions_parquet)
+    positions = read_current_positions()
     if positions.is_empty() or "account_id" not in positions.columns:
         return {}
     rows = (
@@ -966,13 +963,11 @@ def portfolio_focus_today(
 
 
 def current_holdings_from_transactions(account: str | None = None) -> pl.DataFrame:
-    tx = read_parquet_or_empty(settings.transactions_parquet, TRANSACTION_SCHEMA)
+    tx = read_transaction_ledger(account=account)
     if tx.is_empty():
         return _empty_holdings()
 
     q = tx.lazy().filter((pl.col("symbol") != "") & (pl.col("quantity_delta") != 0))
-    if account:
-        q = q.filter(pl.col("account") == account.upper())
 
     qty = q.group_by(["account", "symbol"]).agg(pl.sum("quantity_delta").alias("quantity"))
 
@@ -998,31 +993,16 @@ def current_holdings_from_transactions(account: str | None = None) -> pl.DataFra
 
 
 def current_holdings_from_positions(account: str | None = None) -> pl.DataFrame:
-    if not settings.positions_parquet.exists():
-        return _empty_holdings()
-
-    positions = pl.read_parquet(settings.positions_parquet)
+    positions = read_current_positions(account=account)
     if positions.is_empty():
         return _empty_holdings()
-
-    q = positions.lazy()
-    if account:
-        q = q.filter(pl.col("account") == account.upper())
-
-    latest = (
-        q.sort(["account", "symbol", "date"])
-        .group_by(["account", "symbol"])
-        .agg(
-            pl.col("quantity").last().alias("quantity"),
-            pl.col("currency").last().alias("currency"),
-            pl.col("mark_price").last().alias("mark_price"),
-            pl.col("market_value").last().alias("market_value"),
-        )
+    current = (
+        positions.lazy()
+        .select(["account", "symbol", "quantity", "currency", "mark_price", "market_value"])
         .filter(pl.col("quantity") > 0)
         .collect()
     )
-
-    return _ensure_holdings_schema(latest)
+    return _ensure_holdings_schema(current)
 
 
 def live_portfolio_value(base_currency: str = "EUR", account: str | None = None) -> tuple[list[LiveValueRow], float]:

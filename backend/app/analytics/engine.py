@@ -15,10 +15,9 @@ except Exception:  # noqa: BLE001
     yf = None
 
 from app.core.config import settings
-from app.services.ingest import TRANSACTION_SCHEMA
 from app.services.live_valuation import _fx_rate as _live_fx_rate
+from app.services.portfolio_data import read_current_positions, read_transaction_ledger
 from app.services.price_loader import load_prices
-from app.services.storage import read_parquet_or_empty
 
 YAHOO_CHART_URL = (
     "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
@@ -160,42 +159,18 @@ class AnalyticsEngine:
         self.prices = load_prices()
 
     def _transactions(self, account: str | None = None) -> pl.DataFrame:
-        tx = read_parquet_or_empty(settings.transactions_parquet, TRANSACTION_SCHEMA)
-        if account:
-            tx = tx.filter(pl.col("account") == account)
-        return tx.sort(["date", "symbol", "action"])
+        return read_transaction_ledger(account=account)
 
     def _investable_transactions(self, account: str | None = None) -> pl.DataFrame:
         return self._transactions(account).filter(_investable_symbol_expr())
 
     def _positions_latest(self, account: str | None = None) -> pl.DataFrame:
-        if not settings.positions_parquet.exists():
-            return pl.DataFrame(
-                {"account": [], "symbol": [], "mark_price": [], "market_value": [], "quantity": [], "date": []}
-            )
-
-        pos = pl.read_parquet(settings.positions_parquet)
+        pos = read_current_positions(account=account)
         if pos.is_empty():
             return pl.DataFrame(
                 {"account": [], "symbol": [], "mark_price": [], "market_value": [], "quantity": [], "date": []}
             )
-
-        q = pos.lazy()
-        if account:
-            q = q.filter(pl.col("account") == account)
-
-        return (
-            q.sort(["account", "symbol", "date"])
-            .group_by(["account", "symbol"])
-            .agg(
-                pl.col("date").last().alias("date"),
-                pl.col("currency").last().alias("currency"),
-                pl.col("mark_price").last().alias("mark_price"),
-                pl.col("market_value").last().alias("market_value"),
-                pl.col("quantity").last().alias("quantity"),
-            )
-            .collect()
-        )
+        return pos.select(["account", "symbol", "mark_price", "market_value", "quantity", "date", "currency"])
 
     def _fetch_yfinance_history(self, symbols: list[str], start: date, end: date) -> pl.DataFrame:
         if not symbols:

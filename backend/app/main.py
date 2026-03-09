@@ -29,12 +29,12 @@ def health() -> dict[str, str]:
 
 @app.on_event("startup")
 def bootstrap_sample_data() -> None:
-    if settings.transactions_parquet.exists():
+    if settings.sample_transactions_parquet.exists():
         return
     sample_path = settings.data_dir / "fixtures" / "sample_transactions.csv"
     if not sample_path.exists():
         return
     raw = pl.read_csv(sample_path, try_parse_dates=True)
-    normalized = normalize_transactions(raw)
+    normalized = normalize_transactions(raw.with_columns(pl.lit("DEMO").alias("source")))
     settings.parquet_dir.mkdir(parents=True, exist_ok=True)
-    normalized.write_parquet(settings.transactions_parquet)
+    normalized.write_parquet(settings.sample_transactions_parquet)

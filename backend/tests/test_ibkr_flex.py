@@ -7,6 +7,7 @@ import pytest
 
 from app.core.config import settings
 from app.services.ibkr_flex import parse_flex_positions, parse_flex_transactions, persist_ibkr_sync
+from app.services.portfolio_data import read_latest_position_diffs
 
 
 SAMPLE_FLEX_XML = """
@@ -24,6 +25,21 @@ SAMPLE_FLEX_XML = """
       </CashTransactions>
       <OpenPositions>
         <OpenPosition accountId="U123" reportDate="2026-03-03" symbol="AAPL" position="8" markPrice="210" positionValue="1680" currency="USD" />
+      </OpenPositions>
+    </FlexStatement>
+  </FlexStatements>
+</FlexQueryResponse>
+"""
+
+
+MULTI_DAY_FLEX_XML = """
+<FlexQueryResponse>
+  <FlexStatements>
+    <FlexStatement>
+      <OpenPositions>
+        <OpenPosition accountId="U123" reportDate="2026-03-03" symbol="AAPL" position="10" markPrice="200" positionValue="2000" currency="USD" />
+        <OpenPosition accountId="U123" reportDate="2026-03-04" symbol="AAPL" position="12" markPrice="205" positionValue="2460" currency="USD" />
+        <OpenPosition accountId="U123" reportDate="2026-03-04" symbol="MSFT" position="5" markPrice="400" positionValue="2000" currency="USD" />
       </OpenPositions>
     </FlexStatement>
   </FlexStatements>
@@ -56,7 +72,11 @@ def test_parse_flex_positions() -> None:
 @pytest.fixture()
 def isolated_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "transactions_parquet", tmp_path / "transactions.parquet")
-    monkeypatch.setattr(settings, "positions_parquet", tmp_path / "positions_latest.parquet")
+    monkeypatch.setattr(settings, "sample_transactions_parquet", tmp_path / "transactions_sample.parquet")
+    monkeypatch.setattr(settings, "ibkr_transactions_parquet", tmp_path / "transactions_ibkr.parquet")
+    monkeypatch.setattr(settings, "positions_parquet", tmp_path / "positions_history.parquet")
+    monkeypatch.setattr(settings, "positions_current_parquet", tmp_path / "positions_current.parquet")
+    monkeypatch.setattr(settings, "positions_daily_diffs_parquet", tmp_path / "positions_daily_diffs.parquet")
     monkeypatch.setattr(settings, "ibkr_dir", tmp_path / "ibkr")
 
 
@@ -69,8 +89,39 @@ def test_persist_ibkr_sync_writes_files(isolated_paths: None) -> None:
 
     assert result["transactions_upserted"] >= 5
     assert result["positions_saved"] == 1
-    assert settings.transactions_parquet.exists()
+    assert result["positions_history_upserted"] == 1
+    assert settings.ibkr_transactions_parquet.exists()
     assert settings.positions_parquet.exists()
+    assert settings.positions_current_parquet.exists()
+    assert settings.positions_daily_diffs_parquet.exists()
 
-    tx = pl.read_parquet(settings.transactions_parquet)
+    tx = pl.read_parquet(settings.ibkr_transactions_parquet)
     assert tx.height >= 5
+
+
+def test_latest_position_diffs_empty_with_single_snapshot(isolated_paths: None) -> None:
+    persist_ibkr_sync(
+        SAMPLE_FLEX_XML,
+        account_map={"U123": "CTO"},
+        default_account="CTO",
+    )
+
+    diffs = read_latest_position_diffs(account="CTO")
+    assert diffs.is_empty()
+
+
+def test_persist_ibkr_sync_builds_daily_position_diffs(isolated_paths: None) -> None:
+    persist_ibkr_sync(
+        MULTI_DAY_FLEX_XML,
+        account_map={"U123": "CTO"},
+        default_account="CTO",
+    )
+
+    diffs = read_latest_position_diffs(account="CTO").sort("symbol")
+    rows = diffs.to_dicts()
+
+    assert [row["symbol"] for row in rows] == ["AAPL", "MSFT"]
+    assert rows[0]["status"] == "INCREASED"
+    assert rows[0]["quantity_delta"] == 2.0
+    assert rows[1]["status"] == "OPENED"
+    assert rows[1]["quantity_delta"] == 5.0

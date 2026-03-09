@@ -118,9 +118,17 @@ make ibkr-live
 Le script `sync_ibkr.py` charge automatiquement `.env` à la racine du repo.
 
 Outputs are persisted in:
-- `data/parquet/transactions.parquet`
-- `data/parquet/positions_latest.parquet`
+- `data/parquet/transactions_ibkr.parquet`
+- `data/parquet/positions_history.parquet`
+- `data/parquet/positions_current.parquet`
+- `data/parquet/positions_daily_diffs.parquet`
 - `data/ibkr/flex_statement_*.xml`
+
+Notes:
+- IBKR sync keeps the full open-position snapshot history by Flex `reportDate`.
+- The current portfolio state is derived into `positions_current.parquet`.
+- Demo/sample data is stored separately in `data/parquet/transactions_sample.parquet`.
+- Manual CSV uploads are stored separately in `data/parquet/transactions.parquet`.
 
 ## API Endpoints
 
@@ -130,6 +138,7 @@ Outputs are persisted in:
 - `GET /portfolio/holdings?account=CTO&date=`
 - `GET /portfolio/attribution?account=CTO&start=&end=`
 - `GET /benchmark/series?account=CTO&start=&end=&benchmark_symbol=SPY`
+- `GET /portfolio/position-diffs?account=CTO`
 
 ## CSV Transaction Format
 

@@ -152,6 +152,25 @@ class PortfolioChangesResponse(BaseModel):
     rows: list[PortfolioChangeRow]
 
 
+class PositionDiffRow(BaseModel):
+    symbol: str
+    previous_quantity: float
+    quantity: float
+    quantity_delta: float
+    previous_market_value: float
+    market_value: float
+    market_value_delta: float
+    status: str
+    currency: str
+
+
+class PositionDiffResponse(BaseModel):
+    account: Account
+    date: date
+    previous_date: date
+    rows: list[PositionDiffRow]
+
+
 class PortfolioCompositionPoint(BaseModel):
     date: date
     symbol: str

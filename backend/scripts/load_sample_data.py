@@ -14,7 +14,7 @@ if __name__ == "__main__":
         raise SystemExit(f"Missing sample fixture: {sample_path}")
 
     raw = pl.read_csv(sample_path, try_parse_dates=True)
-    normalized = normalize_transactions(raw)
+    normalized = normalize_transactions(raw.with_columns(pl.lit("DEMO").alias("source")))
     settings.parquet_dir.mkdir(parents=True, exist_ok=True)
-    normalized.write_parquet(settings.transactions_parquet)
-    print(f"Wrote {normalized.height} normalized rows to {settings.transactions_parquet}")
+    normalized.write_parquet(settings.sample_transactions_parquet)
+    print(f"Wrote {normalized.height} normalized rows to {settings.sample_transactions_parquet}")
