@@ -155,21 +155,31 @@ def _fetch_quote_payload_http(symbols: list[str]) -> dict[str, dict[str, object]
 
 
 def _fetch_intraday_chart_http(symbol: str) -> pl.DataFrame:
+    frame, _ = _fetch_intraday_chart_bundle_http(symbol)
+    return frame
+
+
+def _empty_intraday_chart() -> pl.DataFrame:
+    return pl.DataFrame({"timestamp": [], "symbol": [], "close": []})
+
+
+def _fetch_intraday_chart_bundle_http(symbol: str) -> tuple[pl.DataFrame, dict[str, object]]:
     url = YAHOO_INTRADAY_URL.format(symbol=quote_plus(symbol))
     req = Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json,text/plain,*/*"})
     try:
         with urlopen(req, timeout=6) as response:  # nosec B310
             payload = json.loads(response.read().decode("utf-8"))
     except Exception:  # noqa: BLE001
-        return pl.DataFrame({"timestamp": [], "symbol": [], "close": []})
+        return _empty_intraday_chart(), {}
 
     result = payload.get("chart", {}).get("result", [])
     if not result:
-        return pl.DataFrame({"timestamp": [], "symbol": [], "close": []})
+        return _empty_intraday_chart(), {}
 
     timestamps = result[0].get("timestamp", []) or []
     quotes = ((result[0].get("indicators") or {}).get("quote") or [{}])[0]
     closes = quotes.get("close", []) or []
+    meta = dict(result[0].get("meta") or {})
     rows: list[dict[str, object]] = []
     for ts, close in zip(timestamps, closes, strict=False):
         if close is None:
@@ -182,11 +192,34 @@ def _fetch_intraday_chart_http(symbol: str) -> pl.DataFrame:
             }
         )
     if not rows:
-        return pl.DataFrame({"timestamp": [], "symbol": [], "close": []})
-    return pl.from_dicts(rows).with_columns(
+        return _empty_intraday_chart(), meta
+    frame = pl.from_dicts(rows).with_columns(
         pl.col("timestamp").cast(pl.Datetime(time_unit="us", time_zone="UTC")),
         pl.col("symbol").cast(pl.Utf8),
         pl.col("close").cast(pl.Float64),
+    )
+    return frame, meta
+
+
+def _fetch_intraday_chart_payloads(symbols: list[str]) -> tuple[pl.DataFrame, dict[str, dict[str, object]]]:
+    frames: list[pl.DataFrame] = []
+    meta_by_symbol: dict[str, dict[str, object]] = {}
+    for symbol in symbols:
+        frame, meta = _fetch_intraday_chart_bundle_http(symbol)
+        if not frame.is_empty():
+            frames.append(frame)
+        if meta:
+            meta_by_symbol[symbol.upper()] = meta
+    bars = pl.concat(frames, how="vertical_relaxed") if frames else _empty_intraday_chart()
+    return bars, meta_by_symbol
+
+
+def _previous_close_from_meta(meta: dict[str, object], fallback: float = 0.0) -> float:
+    return (
+        _safe_number(meta.get("previousClose"))
+        or _safe_number(meta.get("chartPreviousClose"))
+        or _safe_number(meta.get("regularMarketPreviousClose"))
+        or fallback
     )
 
 
@@ -445,23 +478,17 @@ def _parse_trade_markers_from_latest_flex(account: str) -> pl.DataFrame:
 def _build_intraday_focus_series(
     account: str,
     holdings: pl.DataFrame,
-    quotes: dict[str, dict[str, object]],
+    bars: pl.DataFrame,
+    chart_meta: dict[str, dict[str, object]],
     benchmark_symbol: str,
     base_currency: str,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-    if holdings.is_empty():
+    if holdings.is_empty() or bars.is_empty():
         return [], []
 
     symbols = holdings.get_column("symbol").to_list()
     currencies = {str(row["currency"] or "USD").upper() for row in holdings.iter_rows(named=True)}
     fx_symbols = [f"{currency}{base_currency.upper()}=X" for currency in currencies if currency != base_currency.upper()]
-
-    frames = [_fetch_intraday_chart_http(symbol) for symbol in [*symbols, benchmark_symbol.upper(), *fx_symbols]]
-    frames = [frame for frame in frames if not frame.is_empty()]
-    if not frames:
-        return [], []
-
-    bars = pl.concat(frames, how="vertical_relaxed")
     trading_date = bars.select(pl.col("timestamp").dt.date().max()).item()
     bars = bars.filter(pl.col("timestamp").dt.date() == pl.lit(trading_date))
     if bars.is_empty():
@@ -476,12 +503,8 @@ def _build_intraday_focus_series(
         currency = currency.upper()
         if currency == base_currency.upper():
             continue
-        fx_quote = quotes.get(f"{currency}{base_currency.upper()}=X", {})
-        fx_prev_map[currency] = (
-            _safe_number(fx_quote.get("previousClose"))
-            or _safe_number(fx_quote.get("regularMarketPreviousClose"))
-            or 1.0
-        )
+        fx_meta = chart_meta.get(f"{currency}{base_currency.upper()}=X", {})
+        fx_prev_map[currency] = _previous_close_from_meta(fx_meta, 1.0)
 
     trade_markers = _parse_trade_markers_from_latest_flex(account)
     trade_markers = trade_markers.filter(pl.col("timestamp").dt.date() == pl.lit(trading_date))
@@ -521,8 +544,7 @@ def _build_intraday_focus_series(
                 pl.col("symbol").replace_strict(
                     {
                         symbol: (
-                            _safe_number(quotes.get(symbol, {}).get("previousClose"))
-                            or _safe_number(quotes.get(symbol, {}).get("regularMarketPreviousClose"))
+                            _previous_close_from_meta(chart_meta.get(symbol, {}))
                             or 0.0
                         )
                         for symbol in symbols
@@ -545,14 +567,13 @@ def _build_intraday_focus_series(
             .with_columns(pl.col("close").forward_fill().over("symbol"))
             .with_columns(
                 pl.col("close").fill_null(
-                    pl.col("symbol").replace_strict(
-                        {
-                            fx_symbol: (
-                                _safe_number(quotes.get(fx_symbol, {}).get("previousClose"))
-                                or _safe_number(quotes.get(fx_symbol, {}).get("regularMarketPreviousClose"))
-                                or 1.0
-                            )
-                            for fx_symbol in fx_symbols
+                pl.col("symbol").replace_strict(
+                    {
+                        fx_symbol: (
+                            _previous_close_from_meta(chart_meta.get(fx_symbol, {}))
+                            or 1.0
+                        )
+                        for fx_symbol in fx_symbols
                         },
                         return_dtype=pl.Float64,
                     )
@@ -714,14 +735,12 @@ def _build_intraday_focus_series(
         .with_columns(pl.col("benchmark_price").forward_fill())
         .collect()
     )
-    benchmark_quote = quotes.get(benchmark, {})
-    benchmark_prev_close = (
-        _safe_number(benchmark_quote.get("previousClose"))
-        or _safe_number(benchmark_quote.get("regularMarketPreviousClose"))
-        or benchmark_prices.select(pl.col("benchmark_price").first()).item()
-        or 0.0
+    benchmark_meta = chart_meta.get(benchmark, {})
+    benchmark_prev_close = _previous_close_from_meta(
+        benchmark_meta,
+        benchmark_prices.select(pl.col("benchmark_price").first()).item() or 0.0,
     )
-    benchmark_currency = str(benchmark_quote.get("currency", "USD")).upper()
+    benchmark_currency = str(benchmark_meta.get("currency", "USD")).upper()
     benchmark_prev_fx = fx_prev_map.get(benchmark_currency, 1.0)
     benchmark_prices = benchmark_prices.with_columns(
         pl.when(pl.col("benchmark_price") > 0)
@@ -827,21 +846,28 @@ def portfolio_focus_today(
 
     currencies = {str(row["currency"] or "USD").upper() for row in holdings.iter_rows(named=True)}
     fx_symbols = [f"{currency.upper()}{base_currency.upper()}=X" for currency in currencies if currency.upper() != base_currency.upper()]
-    quote_symbols = [*holdings.get_column("symbol").to_list(), benchmark_symbol.upper(), *fx_symbols]
+    chart_symbols = [*holdings.get_column("symbol").to_list(), benchmark_symbol.upper(), *fx_symbols]
+    intraday_bars, chart_meta = _fetch_intraday_chart_payloads(chart_symbols)
+
+    latest_bar_rows = (
+        intraday_bars.lazy()
+        .sort(["symbol", "timestamp"])
+        .group_by("symbol")
+        .agg(
+            pl.col("timestamp").last().alias("timestamp"),
+            pl.col("close").last().alias("close"),
+        )
+        .collect()
+        .to_dicts()
+        if not intraday_bars.is_empty()
+        else []
+    )
+    latest_bar_map = {str(row["symbol"]).upper(): row for row in latest_bar_rows}
+
     try:
-        quotes = _fetch_quote_payload_http(quote_symbols)
+        fallback_prices = _fetch_last_prices(chart_symbols)
     except Exception:  # noqa: BLE001
-        fallback_prices = _fetch_last_prices(quote_symbols)
-        quotes = {
-            symbol: {
-                "symbol": symbol,
-                "currency": "USD",
-                "previousClose": fallback_prices.get(symbol, 0.0),
-                "regularMarketPrice": fallback_prices.get(symbol, 0.0),
-                "marketState": "CLOSED",
-            }
-            for symbol in quote_symbols
-        }
+        fallback_prices = {}
 
     fx_previous: dict[str, float] = {base_currency.upper(): 1.0}
     fx_current: dict[str, float] = {base_currency.upper(): 1.0}
@@ -853,9 +879,14 @@ def portfolio_focus_today(
         if currency == base_currency.upper():
             continue
         fx_symbol = f"{currency}{base_currency.upper()}=X"
-        quote = quotes.get(fx_symbol, {})
-        current_price, session, timestamp = _select_quote_price(quote)
-        previous_close = _safe_number(quote.get("previousClose")) or _safe_number(quote.get("regularMarketPreviousClose")) or current_price
+        meta = chart_meta.get(fx_symbol, {})
+        current_price, session, timestamp = _select_quote_price(meta)
+        latest_bar = latest_bar_map.get(fx_symbol, {})
+        if current_price <= 0:
+            current_price = float(latest_bar.get("close") or fallback_prices.get(fx_symbol, 1.0))
+        if timestamp is None and latest_bar.get("timestamp") is not None:
+            timestamp = latest_bar["timestamp"]
+        previous_close = _previous_close_from_meta(meta, current_price)
         fx_current[currency] = current_price if current_price > 0 else 1.0
         fx_previous[currency] = previous_close if previous_close > 0 else fx_current[currency]
         fx_session = session
@@ -872,9 +903,14 @@ def portfolio_focus_today(
         symbol = str(row["symbol"]).upper()
         currency = str(row["currency"] or "USD").upper()
         quantity = float(row["quantity"])
-        quote = quotes.get(symbol, {})
-        current_price, session, timestamp = _select_quote_price(quote)
-        previous_close = _safe_number(quote.get("previousClose")) or _safe_number(quote.get("regularMarketPreviousClose")) or current_price
+        meta = chart_meta.get(symbol, {})
+        current_price, session, timestamp = _select_quote_price(meta)
+        latest_bar = latest_bar_map.get(symbol, {})
+        if current_price <= 0:
+            current_price = float(latest_bar.get("close") or fallback_prices.get(symbol, 0.0) or row.get("mark_price") or 0.0)
+        if timestamp is None and latest_bar.get("timestamp") is not None:
+            timestamp = latest_bar["timestamp"]
+        previous_close = _previous_close_from_meta(meta, float(row.get("mark_price") or current_price))
 
         previous_fx = fx_previous.get(currency, 1.0)
         current_fx = fx_current.get(currency, 1.0)
@@ -907,14 +943,15 @@ def portfolio_focus_today(
         row["contribution_pct"] = (float(row["pnl"]) / previous_total) if previous_total > 0 else 0.0
         row["weight"] = (float(row["previous_value"]) / previous_total) if previous_total > 0 else 0.0
 
-    benchmark_quote = quotes.get(benchmark_symbol.upper(), {})
-    benchmark_current_price, benchmark_session, benchmark_timestamp = _select_quote_price(benchmark_quote)
-    benchmark_previous_close = (
-        _safe_number(benchmark_quote.get("previousClose"))
-        or _safe_number(benchmark_quote.get("regularMarketPreviousClose"))
-        or benchmark_current_price
-    )
-    benchmark_currency = str(benchmark_quote.get("currency", "USD")).upper()
+    benchmark_meta = chart_meta.get(benchmark_symbol.upper(), {})
+    benchmark_current_price, benchmark_session, benchmark_timestamp = _select_quote_price(benchmark_meta)
+    benchmark_bar = latest_bar_map.get(benchmark_symbol.upper(), {})
+    if benchmark_current_price <= 0:
+        benchmark_current_price = float(benchmark_bar.get("close") or fallback_prices.get(benchmark_symbol.upper(), 0.0))
+    if benchmark_timestamp is None and benchmark_bar.get("timestamp") is not None:
+        benchmark_timestamp = benchmark_bar["timestamp"]
+    benchmark_previous_close = _previous_close_from_meta(benchmark_meta, benchmark_current_price)
+    benchmark_currency = str(benchmark_meta.get("currency", "USD")).upper()
     benchmark_prev_fx = fx_previous.get(benchmark_currency, 1.0)
     benchmark_curr_fx = fx_current.get(benchmark_currency, 1.0)
     benchmark_return = (
@@ -937,7 +974,8 @@ def portfolio_focus_today(
     series_rows, marker_rows = _build_intraday_focus_series(
         account=account.upper(),
         holdings=holdings,
-        quotes=quotes,
+        bars=intraday_bars,
+        chart_meta=chart_meta,
         benchmark_symbol=benchmark_symbol.upper(),
         base_currency=base_currency.upper(),
     )

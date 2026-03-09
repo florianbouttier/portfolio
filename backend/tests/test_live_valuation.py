@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import polars as pl
@@ -90,42 +90,29 @@ def test_portfolio_focus_today_uses_previous_close_and_live_quote(
     positions.write_parquet(settings.positions_parquet)
     positions.write_parquet(settings.positions_current_parquet)
 
-    def fake_quotes(_symbols: list[str]) -> dict[str, dict[str, object]]:
-        return {
-            "AAPL": {
-                "symbol": "AAPL",
-                "currency": "USD",
-                "previousClose": 100.0,
-                "regularMarketPrice": 110.0,
-                "marketState": "REGULAR",
-                "regularMarketTime": 1760000000,
-            },
-            "MSFT": {
-                "symbol": "MSFT",
-                "currency": "USD",
-                "previousClose": 200.0,
-                "regularMarketPrice": 190.0,
-                "marketState": "REGULAR",
-                "regularMarketTime": 1760000000,
-            },
-            "SPY": {
-                "symbol": "SPY",
-                "currency": "USD",
-                "previousClose": 500.0,
-                "regularMarketPrice": 525.0,
-                "marketState": "REGULAR",
-                "regularMarketTime": 1760000000,
-            },
-            "USDEUR=X": {
-                "symbol": "USDEUR=X",
-                "previousClose": 0.9,
-                "regularMarketPrice": 1.0,
-                "marketState": "REGULAR",
-                "regularMarketTime": 1760000000,
-            },
+    def fake_chart_payloads(_symbols: list[str]) -> tuple[pl.DataFrame, dict[str, dict[str, object]]]:
+        ts = datetime(2026, 1, 3, 15, 0, tzinfo=timezone.utc)
+        bars = pl.DataFrame(
+            {
+                "timestamp": [ts, ts, ts, ts],
+                "symbol": ["AAPL", "MSFT", "SPY", "USDEUR=X"],
+                "close": [110.0, 190.0, 525.0, 1.0],
+            }
+        ).with_columns(
+            pl.col("timestamp").cast(pl.Datetime(time_unit="us", time_zone="UTC")),
+            pl.col("symbol").cast(pl.Utf8),
+            pl.col("close").cast(pl.Float64),
+        )
+        meta = {
+            "AAPL": {"currency": "USD", "previousClose": 100.0, "regularMarketPrice": 110.0, "regularMarketTime": 1760000000},
+            "MSFT": {"currency": "USD", "previousClose": 200.0, "regularMarketPrice": 190.0, "regularMarketTime": 1760000000},
+            "SPY": {"currency": "USD", "previousClose": 500.0, "regularMarketPrice": 525.0, "regularMarketTime": 1760000000},
+            "USDEUR=X": {"currency": "EUR", "previousClose": 0.9, "regularMarketPrice": 1.0, "regularMarketTime": 1760000000},
         }
+        return bars, meta
 
-    monkeypatch.setattr("app.services.live_valuation._fetch_quote_payload_http", fake_quotes)
+    monkeypatch.setattr("app.services.live_valuation._fetch_intraday_chart_payloads", fake_chart_payloads)
+    monkeypatch.setattr("app.services.live_valuation._fetch_last_prices", lambda _symbols: {})
 
     payload = portfolio_focus_today(account="CTO", benchmark_symbol="SPY", base_currency="EUR")
 
