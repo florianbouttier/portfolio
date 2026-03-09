@@ -236,6 +236,29 @@ def _trading_period_start(meta: dict[str, object], period: str) -> datetime | No
     return datetime.fromtimestamp(int(start_raw), tz=timezone.utc)
 
 
+def _decompose_local_then_fx(
+    quantity: float,
+    previous_price: float,
+    current_price: float,
+    previous_fx: float,
+    current_fx: float,
+) -> dict[str, float]:
+    previous_value = quantity * previous_price * previous_fx
+    local_pnl = quantity * (current_price - previous_price) * previous_fx
+    fx_pnl = quantity * current_price * (current_fx - previous_fx)
+    current_value = previous_value + local_pnl + fx_pnl
+    return {
+        "previous_value": previous_value,
+        "current_value": current_value,
+        "local_pnl": local_pnl,
+        "fx_pnl": fx_pnl,
+        "pnl": local_pnl + fx_pnl,
+        "local_return_pct": ((current_price / previous_price) - 1.0) if previous_price > 0 else 0.0,
+        "fx_return_pct": ((current_fx / previous_fx) - 1.0) if previous_fx > 0 else 0.0,
+        "return_pct": ((current_value / previous_value) - 1.0) if previous_value > 0 else 0.0,
+    }
+
+
 def _fetch_last_prices_stooq(symbols: list[str]) -> dict[str, float]:
     prices: dict[str, float] = {}
     for symbol in symbols:
@@ -818,12 +841,17 @@ def portfolio_focus_today(
             "portfolio_return": 0.0,
             "benchmark_return": 0.0,
             "return_gap": 0.0,
+            "local_pnl": 0.0,
+            "fx_pnl": 0.0,
+            "local_return": 0.0,
+            "fx_impact_return": 0.0,
             "portfolio_pnl": 0.0,
             "benchmark_pnl": 0.0,
             "previous_value": 0.0,
             "current_value": 0.0,
             "benchmark_current_value": 0.0,
             "rows": [],
+            "currency_rows": [],
             "series": [],
             "trade_markers": [],
         }
@@ -847,12 +875,17 @@ def portfolio_focus_today(
             "portfolio_return": 0.0,
             "benchmark_return": 0.0,
             "return_gap": 0.0,
+            "local_pnl": 0.0,
+            "fx_pnl": 0.0,
+            "local_return": 0.0,
+            "fx_impact_return": 0.0,
             "portfolio_pnl": 0.0,
             "benchmark_pnl": 0.0,
             "previous_value": 0.0,
             "current_value": 0.0,
             "benchmark_current_value": 0.0,
             "rows": [],
+            "currency_rows": [],
             "series": [],
             "trade_markers": [],
         }
@@ -909,6 +942,8 @@ def portfolio_focus_today(
     rows: list[dict[str, object]] = []
     previous_total = 0.0
     current_total = 0.0
+    local_total = 0.0
+    fx_total = 0.0
     session_labels: list[str] = []
     as_of_candidates: list[datetime] = []
 
@@ -927,12 +962,21 @@ def portfolio_focus_today(
 
         previous_fx = fx_previous.get(currency, 1.0)
         current_fx = fx_current.get(currency, 1.0)
-        previous_value = quantity * previous_close * previous_fx
-        current_value = quantity * current_price * current_fx
-        pnl = current_value - previous_value
+        decomposition = _decompose_local_then_fx(
+            quantity=quantity,
+            previous_price=previous_close,
+            current_price=current_price,
+            previous_fx=previous_fx,
+            current_fx=current_fx,
+        )
+        previous_value = decomposition["previous_value"]
+        current_value = decomposition["current_value"]
+        pnl = decomposition["pnl"]
 
         previous_total += previous_value
         current_total += current_value
+        local_total += decomposition["local_pnl"]
+        fx_total += decomposition["fx_pnl"]
         session_labels.append(session)
         if timestamp is not None:
             as_of_candidates.append(timestamp)
@@ -944,10 +988,16 @@ def portfolio_focus_today(
                 "currency": currency,
                 "previous_close": previous_close,
                 "current_price": current_price,
+                "previous_fx": previous_fx,
+                "current_fx": current_fx,
                 "previous_value": previous_value,
                 "current_value": current_value,
+                "local_pnl": decomposition["local_pnl"],
+                "fx_pnl": decomposition["fx_pnl"],
                 "pnl": pnl,
-                "return_pct": (pnl / previous_value) if previous_value > 0 else 0.0,
+                "local_return_pct": decomposition["local_return_pct"],
+                "fx_return_pct": decomposition["fx_return_pct"],
+                "return_pct": decomposition["return_pct"],
             }
         )
 
@@ -955,6 +1005,31 @@ def portfolio_focus_today(
     for row in rows:
         row["contribution_pct"] = (float(row["pnl"]) / previous_total) if previous_total > 0 else 0.0
         row["weight"] = (float(row["previous_value"]) / previous_total) if previous_total > 0 else 0.0
+
+    currency_rows: list[dict[str, object]] = []
+    for currency in sorted(currencies):
+        bucket = [row for row in rows if str(row["currency"]).upper() == currency]
+        if not bucket:
+            continue
+        previous_value = sum(float(row["previous_value"]) for row in bucket)
+        current_value = sum(float(row["current_value"]) for row in bucket)
+        local_pnl = sum(float(row["local_pnl"]) for row in bucket)
+        fx_pnl = sum(float(row["fx_pnl"]) for row in bucket)
+        pnl = local_pnl + fx_pnl
+        currency_rows.append(
+            {
+                "currency": currency,
+                "previous_value": previous_value,
+                "current_value": current_value,
+                "weight": (previous_value / previous_total) if previous_total > 0 else 0.0,
+                "local_pnl": local_pnl,
+                "fx_pnl": fx_pnl,
+                "pnl": pnl,
+                "local_return_pct": (local_pnl / previous_value) if previous_value > 0 else 0.0,
+                "fx_return_pct": (fx_pnl / (previous_value + local_pnl)) if abs(previous_value + local_pnl) > 1e-12 else 0.0,
+                "return_pct": (pnl / previous_value) if previous_value > 0 else 0.0,
+            }
+        )
 
     benchmark_meta = chart_meta.get(benchmark_symbol.upper(), {})
     benchmark_current_price, benchmark_session, benchmark_timestamp = _select_quote_price(benchmark_meta)
@@ -1013,12 +1088,17 @@ def portfolio_focus_today(
         "portfolio_return": portfolio_return,
         "benchmark_return": benchmark_return,
         "return_gap": portfolio_return - benchmark_return,
+        "local_pnl": local_total,
+        "fx_pnl": fx_total,
+        "local_return": (local_total / previous_total) if previous_total > 0 else 0.0,
+        "fx_impact_return": (fx_total / previous_total) if previous_total > 0 else 0.0,
         "portfolio_pnl": current_total - previous_total,
         "benchmark_pnl": benchmark_pnl,
         "previous_value": previous_total,
         "current_value": current_total,
         "benchmark_current_value": benchmark_current_value,
         "rows": rows,
+        "currency_rows": currency_rows,
         "series": series_rows,
         "trade_markers": marker_rows,
     }

@@ -8,7 +8,12 @@ import pytest
 
 from app.core.config import settings
 from app.services.ingest import normalize_transactions
-from app.services.live_valuation import current_holdings_from_transactions, live_portfolio_value, portfolio_focus_today
+from app.services.live_valuation import (
+    _decompose_local_then_fx,
+    current_holdings_from_transactions,
+    live_portfolio_value,
+    portfolio_focus_today,
+)
 
 
 @pytest.fixture()
@@ -120,3 +125,25 @@ def test_portfolio_focus_today_uses_previous_close_and_live_quote(
     assert payload["portfolio_return"] == pytest.approx((1070.0 / 900.0) - 1.0)
     assert payload["benchmark_return"] == pytest.approx(((525.0 * 1.0) / (500.0 * 0.9)) - 1.0)
     assert payload["rows"][0]["symbol"] == "AAPL"
+    assert payload["local_pnl"] == pytest.approx(63.0)
+    assert payload["fx_pnl"] == pytest.approx(107.0)
+    assert payload["rows"][0]["local_pnl"] == pytest.approx(72.0)
+    assert payload["rows"][0]["fx_pnl"] == pytest.approx(88.0)
+    assert payload["currency_rows"][0]["currency"] == "USD"
+    assert payload["currency_rows"][0]["pnl"] == pytest.approx(170.0)
+
+
+def test_decompose_local_then_fx_is_exact() -> None:
+    result = _decompose_local_then_fx(
+        quantity=10.0,
+        previous_price=100.0,
+        current_price=110.0,
+        previous_fx=0.9,
+        current_fx=1.0,
+    )
+
+    assert result["previous_value"] == pytest.approx(900.0)
+    assert result["local_pnl"] == pytest.approx(90.0)
+    assert result["fx_pnl"] == pytest.approx(110.0)
+    assert result["pnl"] == pytest.approx(200.0)
+    assert result["current_value"] == pytest.approx(1100.0)

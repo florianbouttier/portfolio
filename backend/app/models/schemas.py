@@ -99,6 +99,38 @@ class MetricsResponse(BaseModel):
     rolling_sharpe: list[dict[str, float | str]]
 
 
+class CurrencyImpactRow(BaseModel):
+    currency: str
+    start_value_local: float
+    end_value_local: float
+    fx_rate_start: float
+    fx_rate_end: float
+    start_value_base: float
+    weight_start: float
+    local_return: float
+    fx_rate_return: float
+    fx_impact_return: float
+    total_return: float
+    local_pnl_base: float
+    fx_pnl_base: float
+    total_pnl_base: float
+
+
+class CurrencyImpactResponse(BaseModel):
+    account: Account
+    start: date
+    end: date
+    base_currency: str
+    total_start_value_base: float
+    total_local_pnl_base: float
+    total_fx_pnl_base: float
+    total_pnl_base: float
+    total_local_return: float
+    total_fx_impact_return: float
+    total_return: float
+    rows: list[CurrencyImpactRow]
+
+
 class HoldingRow(BaseModel):
     symbol: str
     quantity: float
@@ -217,12 +249,31 @@ class FocusTodayRow(BaseModel):
     currency: str
     previous_close: float
     current_price: float
+    previous_fx: float
+    current_fx: float
     previous_value: float
     current_value: float
+    local_pnl: float
+    fx_pnl: float
     pnl: float
+    local_return_pct: float
+    fx_return_pct: float
     return_pct: float
     contribution_pct: float
     weight: float
+
+
+class FocusTodayCurrencyRow(BaseModel):
+    currency: str
+    previous_value: float
+    current_value: float
+    weight: float
+    local_pnl: float
+    fx_pnl: float
+    pnl: float
+    local_return_pct: float
+    fx_return_pct: float
+    return_pct: float
 
 
 class FocusTodaySeriesPoint(BaseModel):
@@ -253,12 +304,17 @@ class FocusTodayResponse(BaseModel):
     portfolio_return: float
     benchmark_return: float
     return_gap: float
+    local_pnl: float
+    fx_pnl: float
+    local_return: float
+    fx_impact_return: float
     portfolio_pnl: float
     benchmark_pnl: float
     previous_value: float
     current_value: float
     benchmark_current_value: float
     rows: list[FocusTodayRow]
+    currency_rows: list[FocusTodayCurrencyRow]
     series: list[FocusTodaySeriesPoint]
     trade_markers: list[FocusTodayTradeMarker]
 

@@ -58,6 +58,38 @@ export interface MetricsResponse {
   rolling_sharpe: Array<{ date: string; value: number }>;
 }
 
+export interface CurrencyImpactRow {
+  currency: string;
+  start_value_local: number;
+  end_value_local: number;
+  fx_rate_start: number;
+  fx_rate_end: number;
+  start_value_base: number;
+  weight_start: number;
+  local_return: number;
+  fx_rate_return: number;
+  fx_impact_return: number;
+  total_return: number;
+  local_pnl_base: number;
+  fx_pnl_base: number;
+  total_pnl_base: number;
+}
+
+export interface CurrencyImpactResponse {
+  account: Account;
+  start: string;
+  end: string;
+  base_currency: string;
+  total_start_value_base: number;
+  total_local_pnl_base: number;
+  total_fx_pnl_base: number;
+  total_pnl_base: number;
+  total_local_return: number;
+  total_fx_impact_return: number;
+  total_return: number;
+  rows: CurrencyImpactRow[];
+}
+
 export interface HoldingRow {
   symbol: string;
   quantity: number;
@@ -157,12 +189,31 @@ export interface FocusTodayRow {
   currency: string;
   previous_close: number;
   current_price: number;
+  previous_fx: number;
+  current_fx: number;
   previous_value: number;
   current_value: number;
+  local_pnl: number;
+  fx_pnl: number;
   pnl: number;
+  local_return_pct: number;
+  fx_return_pct: number;
   return_pct: number;
   contribution_pct: number;
   weight: number;
+}
+
+export interface FocusTodayCurrencyRow {
+  currency: string;
+  previous_value: number;
+  current_value: number;
+  weight: number;
+  local_pnl: number;
+  fx_pnl: number;
+  pnl: number;
+  local_return_pct: number;
+  fx_return_pct: number;
+  return_pct: number;
 }
 
 export interface FocusTodaySeriesPoint {
@@ -193,12 +244,17 @@ export interface FocusTodayResponse {
   portfolio_return: number;
   benchmark_return: number;
   return_gap: number;
+  local_pnl: number;
+  fx_pnl: number;
+  local_return: number;
+  fx_impact_return: number;
   portfolio_pnl: number;
   benchmark_pnl: number;
   previous_value: number;
   current_value: number;
   benchmark_current_value: number;
   rows: FocusTodayRow[];
+  currency_rows: FocusTodayCurrencyRow[];
   series: FocusTodaySeriesPoint[];
   trade_markers: FocusTodayTradeMarker[];
 }

@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.models.schemas import (
     AttributionResponse,
     BenchmarkSeriesResponse,
+    CurrencyImpactResponse,
     FocusTodayResponse,
     HoldingsResponse,
     IngestResponse,
@@ -139,6 +140,27 @@ def get_portfolio_metrics(
         exclude_symbols=exclude_symbols,
     )
     return MetricsResponse(**metrics)
+
+
+@router.get("/portfolio/currency-impact", response_model=CurrencyImpactResponse)
+def get_currency_impact(
+    account: str = Query(default="CTO"),
+    start: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    base_currency: str = Query(default="EUR"),
+    include_symbols: Annotated[list[str] | None, Query()] = None,
+    exclude_symbols: Annotated[list[str] | None, Query()] = None,
+) -> CurrencyImpactResponse:
+    account = account.upper()
+    payload = engine.currency_impact(
+        account=account,
+        start=start,
+        end=end,
+        base_currency=base_currency,
+        include_symbols=include_symbols,
+        exclude_symbols=exclude_symbols,
+    )
+    return CurrencyImpactResponse(**payload)
 
 
 @router.get("/portfolio/holdings", response_model=HoldingsResponse)

@@ -185,6 +185,54 @@ def test_metrics_monthly_returns_present(isolated_env: None) -> None:
     assert len(metrics["monthly_returns"]) == 1
 
 
+def test_currency_impact_decomposes_local_and_fx(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 1)],
+            "account": ["CTO", "CTO"],
+            "symbol": ["", "AAA"],
+            "action": ["DEPOSIT", "BUY"],
+            "quantity": [0.0, 10.0],
+            "price": [0.0, 10.0],
+            "currency": ["USD", "USD"],
+            "fees": [0.0, 0.0],
+            "fx_rate": [1.0, 1.0],
+            "amount": [100.0, None],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    prices = pl.DataFrame(
+        {
+            "date": [
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+            ],
+            "symbol": ["AAA", "AAA", "AAA", "USDEUR=X", "USDEUR=X", "USDEUR=X"],
+            "close": [10.0, 11.0, 12.0, 0.9, 0.95, 1.0],
+            "currency": ["USD", "USD", "USD", "EUR", "EUR", "EUR"],
+        }
+    )
+    prices.write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    payload = engine.currency_impact("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3), base_currency="EUR")
+
+    assert len(payload["rows"]) == 1
+    row = payload["rows"][0]
+    assert row["currency"] == "USD"
+    assert row["local_return"] == pytest.approx(0.2, rel=1e-9)
+    assert row["fx_rate_return"] == pytest.approx((1.0 / 0.9) - 1.0, rel=1e-9)
+    assert row["local_pnl_base"] == pytest.approx(18.5, rel=1e-9)
+    assert row["fx_pnl_base"] == pytest.approx(11.5, rel=1e-9)
+    assert row["total_pnl_base"] == pytest.approx(30.0, rel=1e-9)
+    assert payload["total_return"] == pytest.approx(30.0 / 90.0, rel=1e-9)
+
+
 def test_benchmark_series_has_values(isolated_env: None) -> None:
     engine = AnalyticsEngine()
     series = engine.benchmark_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))

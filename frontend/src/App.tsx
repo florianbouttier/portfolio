@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import Plot from "react-plotly.js";
 
 import {
+  fetchCurrencyImpact,
   fetchPortfolioActivity,
   fetchAttribution,
   fetchBenchmarkSeries,
@@ -17,6 +18,7 @@ import {
 import type {
   AttributionResponse,
   BenchmarkSeriesResponse,
+  CurrencyImpactResponse,
   FocusTodayResponse,
   HoldingsResponse,
   MetricsResponse,
@@ -236,6 +238,7 @@ export default function App() {
   const [benchmarkSeries, setBenchmarkSeries] = useState<BenchmarkSeriesResponse | null>(null);
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
   const [benchmarkMetrics, setBenchmarkMetrics] = useState<MetricsResponse | null>(null);
+  const [currencyImpact, setCurrencyImpact] = useState<CurrencyImpactResponse | null>(null);
   const [holdings, setHoldings] = useState<HoldingsResponse | null>(null);
   const [attribution, setAttribution] = useState<AttributionResponse | null>(null);
   const [changes, setChanges] = useState<PortfolioChangesResponse | null>(null);
@@ -297,7 +300,7 @@ export default function App() {
         setLoading(true);
         setError(null);
 
-        const [portfolioSeries, portfolioMetrics, currentHoldings, portfolioAttribution, portfolioChanges, portfolioComposition, portfolioActivity, todayFocus] = await Promise.all([
+        const [portfolioSeries, portfolioMetrics, portfolioCurrencyImpact, currentHoldings, portfolioAttribution, portfolioChanges, portfolioComposition, portfolioActivity, todayFocus] = await Promise.all([
           fetchPortfolioSeries({
             account,
             start,
@@ -310,6 +313,14 @@ export default function App() {
             start,
             end,
             benchmark: false,
+            includeSymbols,
+            excludeSymbols,
+          }),
+          fetchCurrencyImpact({
+            account,
+            start,
+            end,
+            baseCurrency: "EUR",
             includeSymbols,
             excludeSymbols,
           }),
@@ -380,6 +391,7 @@ export default function App() {
 
         setSeries(portfolioSeries);
         setMetrics(portfolioMetrics);
+        setCurrencyImpact(portfolioCurrencyImpact);
         setHoldings(currentHoldings);
         setAttribution(portfolioAttribution);
         setChanges(portfolioChanges);
@@ -443,7 +455,9 @@ export default function App() {
   const positionsMix = nativeBreakdown(summary?.positions_rows ?? []);
   const startAllocation = composition?.start_snapshot ?? [];
   const endAllocation = composition?.end_snapshot ?? [];
+  const currencyRows = currencyImpact?.rows ?? [];
   const focusRows = focusToday?.rows ?? [];
+  const focusCurrencyRows = focusToday?.currency_rows ?? [];
   const focusSeries = focusToday?.series ?? [];
   const focusMarkers = focusToday?.trade_markers ?? [];
   const focusImpactRows = useMemo(
@@ -597,6 +611,16 @@ export default function App() {
               <span className="metric-label">Day gap</span>
               <strong>{signedPct(focusToday?.return_gap ?? 0)}</strong>
               <small>portfolio - benchmark</small>
+            </article>
+            <article className={`focus-card ${deltaClass(focusToday?.local_pnl ?? 0)}`}>
+              <span className="metric-label">Local move</span>
+              <strong>{signedPct(focusToday?.local_return ?? 0)}</strong>
+              <small>{signedNum(focusToday?.local_pnl ?? 0)} EUR before FX</small>
+            </article>
+            <article className={`focus-card ${deltaClass(focusToday?.fx_pnl ?? 0)}`}>
+              <span className="metric-label">FX translation</span>
+              <strong>{signedPct(focusToday?.fx_impact_return ?? 0)}</strong>
+              <small>{signedNum(focusToday?.fx_pnl ?? 0)} EUR from FX</small>
             </article>
             <article className="focus-card">
               <span className="metric-label">Reference base</span>
@@ -789,11 +813,15 @@ export default function App() {
               <thead>
                 <tr>
                   <th>Symbol</th>
+                  <th>Ccy</th>
                   <th>Quantity</th>
                   <th>Prev close</th>
                   <th>Current</th>
-                  <th>Day return</th>
+                  <th>Local return</th>
+                  <th>FX move</th>
                   <th>P&amp;L</th>
+                  <th>Local P&amp;L</th>
+                  <th>FX P&amp;L</th>
                   <th>Contribution</th>
                   <th>Weight</th>
                 </tr>
@@ -802,12 +830,55 @@ export default function App() {
                 {focusRows.map((row) => (
                   <tr key={`focus-${row.symbol}`}>
                     <td>{row.symbol}</td>
+                    <td>{row.currency}</td>
                     <td>{num(row.quantity)}</td>
                     <td>{num(row.previous_close)}</td>
                     <td>{num(row.current_price)}</td>
-                    <td className={deltaClass(row.return_pct)}>{signedPct(row.return_pct)}</td>
+                    <td className={deltaClass(row.local_return_pct)}>{signedPct(row.local_return_pct)}</td>
+                    <td className={deltaClass(row.fx_return_pct)}>{signedPct(row.fx_return_pct)}</td>
                     <td className={deltaClass(row.pnl)}>{signedNum(row.pnl)} EUR</td>
+                    <td className={deltaClass(row.local_pnl)}>{signedNum(row.local_pnl)} EUR</td>
+                    <td className={deltaClass(row.fx_pnl)}>{signedNum(row.fx_pnl)} EUR</td>
                     <td className={deltaClass(row.contribution_pct)}>{signedPct(row.contribution_pct)}</td>
+                    <td>{pct(row.weight)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="panel-head">
+            <div>
+              <span className="panel-kicker">Currency view</span>
+              <h2>Local move translated into EUR</h2>
+            </div>
+          </div>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Currency</th>
+                  <th>Prev book</th>
+                  <th>Local return</th>
+                  <th>FX move</th>
+                  <th>EUR return</th>
+                  <th>Local P&amp;L</th>
+                  <th>FX P&amp;L</th>
+                  <th>Total P&amp;L</th>
+                  <th>Weight</th>
+                </tr>
+              </thead>
+              <tbody>
+                {focusCurrencyRows.map((row) => (
+                  <tr key={`focus-ccy-${row.currency}`}>
+                    <td>{row.currency}</td>
+                    <td>{num(row.previous_value)} EUR</td>
+                    <td className={deltaClass(row.local_return_pct)}>{signedPct(row.local_return_pct)}</td>
+                    <td className={deltaClass(row.fx_return_pct)}>{signedPct(row.fx_return_pct)}</td>
+                    <td className={deltaClass(row.return_pct)}>{signedPct(row.return_pct)}</td>
+                    <td className={deltaClass(row.local_pnl)}>{signedNum(row.local_pnl)} EUR</td>
+                    <td className={deltaClass(row.fx_pnl)}>{signedNum(row.fx_pnl)} EUR</td>
+                    <td className={deltaClass(row.pnl)}>{signedNum(row.pnl)} EUR</td>
                     <td>{pct(row.weight)}</td>
                   </tr>
                 ))}
@@ -1181,6 +1252,95 @@ export default function App() {
               layout={plotBaseLayout}
               config={{ responsive: true, displaylogo: false }}
             />
+          </article>
+        </section>
+
+        <section className="dashboard-grid">
+          <article className="panel">
+            <div className="panel-head">
+              <div>
+                <span className="panel-kicker">Currencies</span>
+                <h2>Local performance vs FX translation</h2>
+              </div>
+              <div className="panel-badge">
+                {signedPct(currencyImpact?.total_local_return ?? 0)} local + {signedPct(currencyImpact?.total_fx_impact_return ?? 0)} FX
+              </div>
+            </div>
+            <Plot
+              style={{ width: "100%", height: 320 }}
+              data={[
+                {
+                  x: currencyRows.map((row) => row.local_pnl_base),
+                  y: currencyRows.map((row) => row.currency),
+                  type: "bar",
+                  orientation: "h",
+                  name: "Local move",
+                  marker: { color: "#2563eb" },
+                  hovertemplate: "%{y}<br>Local P&L %{x:.2f} EUR<extra></extra>",
+                },
+                {
+                  x: currencyRows.map((row) => row.fx_pnl_base),
+                  y: currencyRows.map((row) => row.currency),
+                  type: "bar",
+                  orientation: "h",
+                  name: "FX translation",
+                  marker: { color: "#d97706" },
+                  hovertemplate: "%{y}<br>FX P&L %{x:.2f} EUR<extra></extra>",
+                },
+              ]}
+              layout={{
+                ...plotBaseLayout,
+                barmode: "relative",
+                xaxis: { title: { text: "P&L on start-of-window book (EUR)" }, gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+                yaxis: { automargin: true, gridcolor: "#f1f5f9" },
+                legend: { orientation: "h", x: 0, y: 1.08 },
+              }}
+              config={{ responsive: true, displaylogo: false }}
+            />
+          </article>
+
+          <article className="panel">
+            <div className="panel-head">
+              <div>
+                <span className="panel-kicker">Currency detail</span>
+                <h2>Return stack on the selected window</h2>
+              </div>
+              <div className="panel-badge">
+                Start book {money(currencyImpact?.total_start_value_base ?? 0, "EUR")}
+              </div>
+            </div>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Currency</th>
+                    <th>Start local</th>
+                    <th>Start weight</th>
+                    <th>Local return</th>
+                    <th>FX move</th>
+                    <th>FX impact</th>
+                    <th>EUR return</th>
+                    <th>Local P&amp;L</th>
+                    <th>FX P&amp;L</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {currencyRows.map((row) => (
+                    <tr key={`currency-${row.currency}`}>
+                      <td>{row.currency}</td>
+                      <td>{num(row.start_value_local)} {row.currency}</td>
+                      <td>{pct(row.weight_start)}</td>
+                      <td className={deltaClass(row.local_return)}>{signedPct(row.local_return)}</td>
+                      <td className={deltaClass(row.fx_rate_return)}>{signedPct(row.fx_rate_return)}</td>
+                      <td className={deltaClass(row.fx_impact_return)}>{signedPct(row.fx_impact_return)}</td>
+                      <td className={deltaClass(row.total_return)}>{signedPct(row.total_return)}</td>
+                      <td className={deltaClass(row.local_pnl_base)}>{signedNum(row.local_pnl_base)} EUR</td>
+                      <td className={deltaClass(row.fx_pnl_base)}>{signedNum(row.fx_pnl_base)} EUR</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </article>
         </section>
 
