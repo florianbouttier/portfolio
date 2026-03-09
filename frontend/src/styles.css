@@ -235,6 +235,18 @@ select {
   margin-bottom: 18px;
 }
 
+.focus-impact-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.focus-impact-stack {
+  display: grid;
+  gap: 12px;
+}
+
 .focus-card {
   min-height: 120px;
   border-radius: 22px;

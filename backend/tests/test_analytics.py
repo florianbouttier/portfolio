@@ -230,6 +230,45 @@ def test_attribution_reconciles_sign(isolated_env: None) -> None:
     assert result["total_contribution_value"] > 0
 
 
+def test_attribution_keeps_symbols_bought_before_window(isolated_env: None) -> None:
+    existing = pl.read_parquet(settings.transactions_parquet)
+    extra = normalize_transactions(
+        pl.DataFrame(
+            {
+                "date": [date(2024, 1, 1), date(2024, 1, 1)],
+                "account": ["CTO", "CTO"],
+                "symbol": ["", "BBB"],
+                "action": ["DEPOSIT", "BUY"],
+                "quantity": [0.0, 4.0],
+                "price": [0.0, 20.0],
+                "currency": ["EUR", "EUR"],
+                "fees": [0.0, 0.0],
+                "fx_rate": [1.0, 1.0],
+                "amount": [100.0, None],
+            }
+        )
+    )
+    pl.concat([existing, extra], how="vertical_relaxed").write_parquet(settings.transactions_parquet)
+
+    prices = pl.read_csv(settings.prices_path, try_parse_dates=True)
+    extra_prices = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 4), date(2024, 1, 5), date(2024, 1, 6)],
+            "symbol": ["BBB", "BBB", "BBB", "BBB", "BBB", "BBB"],
+            "close": [20.0, 21.0, 22.0, 23.0, 24.0, 25.0],
+            "currency": ["EUR"] * 6,
+        }
+    )
+    pl.concat([prices, extra_prices], how="vertical_relaxed").write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    result = engine.attribution("CTO", start=date(2024, 1, 4), end=date(2024, 1, 6))
+
+    bbb_row = next(row for row in result["rows"] if row["symbol"] == "BBB")
+    assert bbb_row["contribution_value"] > 0.0
+    assert bbb_row["contribution_pct"] > 0.0
+
+
 def test_symbol_filters_apply_to_metrics_and_benchmark(isolated_env: None) -> None:
     engine = AnalyticsEngine()
     metrics = engine.metrics(

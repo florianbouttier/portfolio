@@ -1232,21 +1232,14 @@ class AnalyticsEngine:
     ) -> dict[str, object]:
         window = self._window_from_data(account, start, end)
         tx = self._investable_transactions(account)
-        tx = tx.filter((pl.col("date") >= pl.lit(window.start)) & (pl.col("date") <= pl.lit(window.end)))
+        tx_window = tx.filter((pl.col("date") >= pl.lit(window.start)) & (pl.col("date") <= pl.lit(window.end)))
 
-        symbols = (
-            tx.filter(pl.col("action").is_in(["BUY", "SELL", "DIVIDEND", "FEE", "TAX"]))
-            .select("symbol")
-            .unique()
-            .get_column("symbol")
-            .to_list()
+        symbols = self._selected_symbols(
+            account,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+            end=window.end,
         )
-        if include_symbols:
-            include_upper = {s.upper() for s in include_symbols}
-            symbols = [s for s in symbols if s in include_upper]
-        if exclude_symbols:
-            exclude_upper = {s.upper() for s in exclude_symbols}
-            symbols = [s for s in symbols if s not in exclude_upper]
 
         if not symbols:
             return {
@@ -1292,7 +1285,8 @@ class AnalyticsEngine:
         )
 
         flow_sum = (
-            tx.filter(pl.col("symbol").is_in(symbols) & pl.col("action").is_in(["BUY", "SELL", "DIVIDEND", "FEE", "TAX"]))
+            tx_window
+            .filter(pl.col("symbol").is_in(symbols) & pl.col("action").is_in(["BUY", "SELL", "DIVIDEND", "FEE", "TAX"]))
             .group_by("symbol")
             .agg(pl.sum("amount").alias("flow_sum"))
         )
@@ -1324,7 +1318,13 @@ class AnalyticsEngine:
             .collect()
         )
 
-        series = self.portfolio_series(account, start=window.start, end=window.end)
+        series = self.portfolio_series(
+            account,
+            start=window.start,
+            end=window.end,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
         initial_value = _safe_float(series.select(pl.col("value").first()).item())
         final_value = _safe_float(series.select(pl.col("value").last()).item())
         denom = initial_value if initial_value > 0 else max(final_value, 1.0)

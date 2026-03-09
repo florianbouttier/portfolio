@@ -696,69 +696,91 @@ export default function App() {
                   <h2>Contribution by stock today</h2>
                 </div>
               </div>
-              <Plot
-                style={{ width: "100%", height: 340 }}
-                data={[
-                  {
-                    x: focusImpactRows.map((row) => row.contribution_pct * 100),
-                    y: focusImpactRows.map((row) => row.symbol),
-                    type: "bar",
-                    orientation: "h",
-                    name: "Contribution",
-                    text: focusImpactRows.map((row) => `${signedNum(row.pnl)} EUR`),
-                    textposition: "outside",
-                    cliponaxis: false,
-                    customdata: focusImpactRows.map((row) => [row.return_pct * 100, row.weight * 100]),
-                    hovertemplate:
-                      "%{y}<br>Contribution %{x:.2f}%<br>Day return %{customdata[0]:.2f}%<br>Weight %{customdata[1]:.2f}%<extra></extra>",
-                    marker: {
-                      color: focusImpactRows.map((row) => (row.contribution_pct >= 0 ? "#22c55e" : "#f43f5e")),
+              <div className="focus-impact-note">
+                <span className="status-pill">Sorted by portfolio impact</span>
+                <span className="status-pill">Contribution = P&amp;L / previous invested book</span>
+                <span className="status-pill">Day return = stock move since previous close</span>
+              </div>
+              <div className="focus-impact-stack">
+                <Plot
+                  style={{ width: "100%", height: 220 }}
+                  data={[
+                    {
+                      x: focusImpactRows.map((row) => row.contribution_pct * 100),
+                      y: focusImpactRows.map((row) => row.symbol),
+                      type: "bar",
+                      orientation: "h",
+                      name: "Contribution",
+                      texttemplate: "%{x:.2f}%",
+                      textposition: "outside",
+                      cliponaxis: false,
+                      customdata: focusImpactRows.map((row) => [row.pnl, row.weight * 100]),
+                      hovertemplate:
+                        "%{y}<br>Contribution %{x:.2f}%<br>P&L %{customdata[0]:.0f} EUR<br>Weight %{customdata[1]:.2f}%<extra></extra>",
+                      marker: {
+                        color: focusImpactRows.map((row) => (row.contribution_pct >= 0 ? "#22c55e" : "#f43f5e")),
+                      },
                     },
-                  },
-                  {
-                    x: focusImpactRows.map((row) => row.return_pct * 100),
-                    y: focusImpactRows.map((row) => row.symbol),
-                    type: "scatter",
-                    mode: "markers+text",
-                    name: "Day return",
-                    xaxis: "x2",
-                    text: focusImpactRows.map((row) => signedPct(row.return_pct)),
-                    textposition: "middle right",
-                    hovertemplate: "%{y}<br>Day return %{x:.2f}%<extra></extra>",
-                    marker: {
-                      size: 11,
-                      color: "#0f172a",
-                      symbol: "diamond",
+                  ]}
+                  layout={{
+                    ...plotBaseLayout,
+                    margin: { l: 82, r: 52, t: 24, b: 46 },
+                    showlegend: false,
+                    yaxis: {
+                      categoryorder: "array",
+                      categoryarray: focusImpactRows.map((row) => row.symbol),
+                      automargin: true,
+                      gridcolor: "#f1f5f9",
                     },
-                  },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  margin: { l: 82, r: 42, t: 56, b: 40 },
-                  yaxis: {
-                    categoryorder: "array",
-                    categoryarray: focusImpactRows.map((row) => row.symbol),
-                    automargin: true,
-                    gridcolor: "#f1f5f9",
-                  },
-                  xaxis: {
-                    title: { text: "Contribution to portfolio return" },
-                    ticksuffix: "%",
-                    gridcolor: "#e5e7eb",
-                    zerolinecolor: "#cbd5e1",
-                  },
-                  xaxis2: {
-                    title: { text: "Stock day return" },
-                    overlaying: "x",
-                    side: "top",
-                    ticksuffix: "%",
-                    showgrid: false,
-                    zeroline: false,
-                  },
-                  legend: { orientation: "h", x: 0, y: 1.18 },
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
+                    xaxis: {
+                      title: { text: "Contribution to portfolio return" },
+                      ticksuffix: "%",
+                      gridcolor: "#e5e7eb",
+                      zerolinecolor: "#cbd5e1",
+                    },
+                  }}
+                  config={{ responsive: true, displaylogo: false }}
+                />
+                <Plot
+                  style={{ width: "100%", height: 220 }}
+                  data={[
+                    {
+                      x: focusImpactRows.map((row) => row.return_pct * 100),
+                      y: focusImpactRows.map((row) => row.symbol),
+                      type: "bar",
+                      orientation: "h",
+                      name: "Day return",
+                      texttemplate: "%{x:.2f}%",
+                      textposition: "outside",
+                      cliponaxis: false,
+                      customdata: focusImpactRows.map((row) => [row.pnl, row.contribution_pct * 100]),
+                      hovertemplate:
+                        "%{y}<br>Day return %{x:.2f}%<br>P&L %{customdata[0]:.0f} EUR<br>Contribution %{customdata[1]:.2f}%<extra></extra>",
+                      marker: {
+                        color: focusImpactRows.map((row) => (row.return_pct >= 0 ? "#2563eb" : "#f43f5e")),
+                      },
+                    },
+                  ]}
+                  layout={{
+                    ...plotBaseLayout,
+                    margin: { l: 82, r: 52, t: 12, b: 46 },
+                    showlegend: false,
+                    yaxis: {
+                      categoryorder: "array",
+                      categoryarray: focusImpactRows.map((row) => row.symbol),
+                      automargin: true,
+                      gridcolor: "#f1f5f9",
+                    },
+                    xaxis: {
+                      title: { text: "Stock day return" },
+                      ticksuffix: "%",
+                      gridcolor: "#e5e7eb",
+                      zerolinecolor: "#cbd5e1",
+                    },
+                  }}
+                  config={{ responsive: true, displaylogo: false }}
+                />
+              </div>
             </article>
           </div>
 
