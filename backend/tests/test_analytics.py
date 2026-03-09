@@ -233,6 +233,49 @@ def test_currency_impact_decomposes_local_and_fx(isolated_env: None) -> None:
     assert payload["total_return"] == pytest.approx(30.0 / 90.0, rel=1e-9)
 
 
+def test_window_impact_returns_symbol_level_local_contribution(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 1)],
+            "account": ["CTO", "CTO"],
+            "symbol": ["", "AAA"],
+            "action": ["DEPOSIT", "BUY"],
+            "quantity": [0.0, 10.0],
+            "price": [0.0, 10.0],
+            "currency": ["USD", "USD"],
+            "fees": [0.0, 0.0],
+            "fx_rate": [1.0, 1.0],
+            "amount": [100.0, None],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    prices = pl.DataFrame(
+        {
+            "date": [
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+            ],
+            "symbol": ["AAA", "AAA", "AAA", "USDEUR=X", "USDEUR=X", "USDEUR=X"],
+            "close": [10.0, 11.0, 12.0, 0.9, 0.9, 0.9],
+            "currency": ["USD", "USD", "USD", "EUR", "EUR", "EUR"],
+        }
+    )
+    prices.write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    payload = engine.window_impact("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3), base_currency="EUR")
+
+    assert payload["rows"][0]["symbol"] == "AAA"
+    assert payload["rows"][0]["local_pnl_base"] == pytest.approx(18.0, rel=1e-9)
+    assert payload["rows"][0]["local_contribution_pct"] == pytest.approx(0.2, rel=1e-9)
+    assert payload["total_local_return"] == pytest.approx(0.2, rel=1e-9)
+
+
 def test_benchmark_series_has_values(isolated_env: None) -> None:
     engine = AnalyticsEngine()
     series = engine.benchmark_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))

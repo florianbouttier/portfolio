@@ -23,6 +23,7 @@ from app.models.schemas import (
     PortfolioCompositionResponse,
     PortfolioSeriesResponse,
     PortfolioSummaryResponse,
+    WindowImpactResponse,
 )
 from app.services.ingest import ingest_transactions_csv
 from app.services.portfolio_data import read_latest_position_diffs
@@ -200,6 +201,27 @@ def get_attribution(
         exclude_symbols=exclude_symbols,
     )
     return AttributionResponse(**payload)
+
+
+@router.get("/portfolio/window-impact", response_model=WindowImpactResponse)
+def get_window_impact(
+    account: str = Query(default="CTO"),
+    start: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    base_currency: str = Query(default="EUR"),
+    include_symbols: Annotated[list[str] | None, Query()] = None,
+    exclude_symbols: Annotated[list[str] | None, Query()] = None,
+) -> WindowImpactResponse:
+    account = account.upper()
+    payload = engine.window_impact(
+        account=account,
+        start=start,
+        end=end,
+        base_currency=base_currency,
+        include_symbols=include_symbols,
+        exclude_symbols=exclude_symbols,
+    )
+    return WindowImpactResponse(**payload)
 
 
 @router.get("/portfolio/composition", response_model=PortfolioCompositionResponse)

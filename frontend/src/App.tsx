@@ -14,6 +14,7 @@ import {
   fetchPortfolioMetrics,
   fetchPortfolioSeries,
   fetchPortfolioSummary,
+  fetchWindowImpact,
 } from "./api/client";
 import type {
   AttributionResponse,
@@ -27,6 +28,7 @@ import type {
   PortfolioCompositionResponse,
   PortfolioSeriesResponse,
   PortfolioSummaryResponse,
+  WindowImpactResponse,
   ValueBreakdownRow,
 } from "./types";
 import { downloadCsv } from "./utils/csv";
@@ -251,6 +253,7 @@ export default function App() {
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
   const [benchmarkMetrics, setBenchmarkMetrics] = useState<MetricsResponse | null>(null);
   const [currencyImpact, setCurrencyImpact] = useState<CurrencyImpactResponse | null>(null);
+  const [windowImpact, setWindowImpact] = useState<WindowImpactResponse | null>(null);
   const [holdings, setHoldings] = useState<HoldingsResponse | null>(null);
   const [attribution, setAttribution] = useState<AttributionResponse | null>(null);
   const [changes, setChanges] = useState<PortfolioChangesResponse | null>(null);
@@ -312,7 +315,7 @@ export default function App() {
         setLoading(true);
         setError(null);
 
-        const [portfolioSeries, portfolioMetrics, portfolioCurrencyImpact, currentHoldings, portfolioAttribution, portfolioChanges, portfolioComposition, portfolioActivity, todayFocus] = await Promise.all([
+        const [portfolioSeries, portfolioMetrics, portfolioCurrencyImpact, portfolioWindowImpact, currentHoldings, portfolioAttribution, portfolioChanges, portfolioComposition, portfolioActivity, todayFocus] = await Promise.all([
           fetchPortfolioSeries({
             account,
             start,
@@ -329,6 +332,14 @@ export default function App() {
             excludeSymbols,
           }),
           fetchCurrencyImpact({
+            account,
+            start,
+            end,
+            baseCurrency: "EUR",
+            includeSymbols,
+            excludeSymbols,
+          }),
+          fetchWindowImpact({
             account,
             start,
             end,
@@ -404,6 +415,7 @@ export default function App() {
         setSeries(portfolioSeries);
         setMetrics(portfolioMetrics);
         setCurrencyImpact(portfolioCurrencyImpact);
+        setWindowImpact(portfolioWindowImpact);
         setHoldings(currentHoldings);
         setAttribution(portfolioAttribution);
         setChanges(portfolioChanges);
@@ -468,6 +480,7 @@ export default function App() {
   const startAllocation = composition?.start_snapshot ?? [];
   const endAllocation = composition?.end_snapshot ?? [];
   const currencyRows = currencyImpact?.rows ?? [];
+  const windowImpactRows = windowImpact?.rows ?? [];
   const focusRows = focusToday?.rows ?? [];
   const focusCurrencyRows = focusToday?.currency_rows ?? [];
   const focusSeries = focusToday?.series ?? [];
@@ -486,10 +499,10 @@ export default function App() {
         "EUR total",
       ],
       y: [
-        ...localRows.map((row) => row.local_pnl),
-        focusToday?.local_pnl ?? 0,
-        focusToday?.fx_pnl ?? 0,
-        focusToday?.portfolio_pnl ?? 0,
+        ...localRows.map((row) => ((focusToday?.previous_value ?? 0) > 0 ? (row.local_pnl / (focusToday?.previous_value ?? 1)) * 100 : 0)),
+        (focusToday?.local_return ?? 0) * 100,
+        (focusToday?.fx_impact_return ?? 0) * 100,
+        (focusToday?.portfolio_return ?? 0) * 100,
       ],
       measure: [
         ...localRows.map(() => "relative" as const),
@@ -498,27 +511,27 @@ export default function App() {
         "total" as const,
       ],
       customdata: [
-        ...localRows.map((row) => [signedPct(row.local_return_pct), signedNum(row.local_pnl)]),
-        [signedPct(focusToday?.local_return ?? 0), signedNum(focusToday?.local_pnl ?? 0)],
-        [signedPct(focusToday?.fx_impact_return ?? 0), signedNum(focusToday?.fx_pnl ?? 0)],
-        [signedPct(focusToday?.portfolio_return ?? 0), signedNum(focusToday?.portfolio_pnl ?? 0)],
+        ...localRows.map((row) => [signedPct(row.local_return_pct), signedNum(row.local_pnl), signedPct((focusToday?.previous_value ?? 0) > 0 ? row.local_pnl / (focusToday?.previous_value ?? 1) : 0)]),
+        [signedPct(focusToday?.local_return ?? 0), signedNum(focusToday?.local_pnl ?? 0), signedPct(focusToday?.local_return ?? 0)],
+        [signedPct(focusToday?.fx_impact_return ?? 0), signedNum(focusToday?.fx_pnl ?? 0), signedPct(focusToday?.fx_impact_return ?? 0)],
+        [signedPct(focusToday?.portfolio_return ?? 0), signedNum(focusToday?.portfolio_pnl ?? 0), signedPct(focusToday?.portfolio_return ?? 0)],
       ],
     };
   }, [focusImpactRows, focusToday]);
   const dashboardWaterfall = useMemo(() => {
-    const localRows = currencyRows.filter((row) => Math.abs(row.local_pnl_base) >= 0.01);
+    const localRows = windowImpactRows.filter((row) => Math.abs(row.local_pnl_base) >= 0.01);
     return {
       x: [
-        ...localRows.map((row) => `${row.currency} local`),
+        ...localRows.map((row) => row.symbol),
         "Local subtotal",
         "FX translation",
         "EUR total",
       ],
       y: [
-        ...localRows.map((row) => row.local_pnl_base),
-        currencyImpact?.total_local_pnl_base ?? 0,
-        currencyImpact?.total_fx_pnl_base ?? 0,
-        currencyImpact?.total_pnl_base ?? 0,
+        ...localRows.map((row) => row.local_contribution_pct * 100),
+        (windowImpact?.total_local_return ?? 0) * 100,
+        (currencyImpact?.total_fx_impact_return ?? 0) * 100,
+        (currencyImpact?.total_return ?? 0) * 100,
       ],
       measure: [
         ...localRows.map(() => "relative" as const),
@@ -527,13 +540,13 @@ export default function App() {
         "total" as const,
       ],
       customdata: [
-        ...localRows.map((row) => [signedPct(row.local_return), signedNum(row.local_pnl_base)]),
-        [signedPct(currencyImpact?.total_local_return ?? 0), signedNum(currencyImpact?.total_local_pnl_base ?? 0)],
-        [signedPct(currencyImpact?.total_fx_impact_return ?? 0), signedNum(currencyImpact?.total_fx_pnl_base ?? 0)],
-        [signedPct(currencyImpact?.total_return ?? 0), signedNum(currencyImpact?.total_pnl_base ?? 0)],
+        ...localRows.map((row) => [signedPct(row.local_return_pct), signedNum(row.local_pnl_base), signedPct(row.local_contribution_pct)]),
+        [signedPct(windowImpact?.total_local_return ?? 0), signedNum(windowImpact?.total_local_pnl_base ?? 0), signedPct(windowImpact?.total_local_return ?? 0)],
+        [signedPct(currencyImpact?.total_fx_impact_return ?? 0), signedNum(currencyImpact?.total_fx_pnl_base ?? 0), signedPct(currencyImpact?.total_fx_impact_return ?? 0)],
+        [signedPct(currencyImpact?.total_return ?? 0), signedNum(currencyImpact?.total_pnl_base ?? 0), signedPct(currencyImpact?.total_return ?? 0)],
       ],
     };
-  }, [currencyImpact, currencyRows]);
+  }, [currencyImpact, windowImpact, windowImpactRows]);
   const focusTopMover = focusImpactRows[0] ?? null;
   const focusWorstMover = [...focusRows].sort((a, b) => a.contribution_pct - b.contribution_pct)[0] ?? null;
   const focusOpenMarkers = [
@@ -719,124 +732,125 @@ export default function App() {
             </article>
           </div>
 
-          <div className="dashboard-grid">
-            <article className="panel panel-inner">
-              <div className="panel-head">
-                <div>
-                  <span className="panel-kicker">Intraday</span>
-                  <h2>Portfolio vs {benchmarkSymbol} through the session</h2>
-                </div>
+          <article className="panel panel-inner">
+            <div className="panel-head">
+              <div>
+                <span className="panel-kicker">Intraday</span>
+                <h2>Portfolio vs {benchmarkSymbol} through the session</h2>
               </div>
-              <Plot
-                style={{ width: "100%", height: 340 }}
-                data={[
-                  {
-                    x: focusSeries.map((row) => row.timestamp),
-                    y: focusSeries.map((row) => row.portfolio_return * 100),
-                    type: "scatter",
-                    mode: "lines",
-                    name: "Portfolio",
-                    line: { color: "#2563eb", width: 3 },
+            </div>
+            <Plot
+              style={{ width: "100%", height: 340 }}
+              data={[
+                {
+                  x: focusSeries.map((row) => row.timestamp),
+                  y: focusSeries.map((row) => row.portfolio_return * 100),
+                  type: "scatter",
+                  mode: "lines",
+                  name: "Portfolio",
+                  line: { color: "#2563eb", width: 3 },
+                },
+                {
+                  x: focusSeries.map((row) => row.timestamp),
+                  y: focusSeries.map((row) => row.benchmark_return * 100),
+                  type: "scatter",
+                  mode: "lines",
+                  name: benchmarkSymbol,
+                  line: { color: "#0f766e", width: 2.5 },
+                },
+                {
+                  x: focusMarkers.map((row) => row.timestamp),
+                  y: focusMarkers.map((row) => row.portfolio_return * 100),
+                  type: "scatter",
+                  mode: "markers",
+                  name: "Trades",
+                  marker: {
+                    size: 11,
+                    color: focusMarkers.map((row) => (row.action === "BUY" ? "#22c55e" : "#f43f5e")),
+                    symbol: focusMarkers.map((row) => (row.action === "BUY" ? "triangle-up" : "triangle-down")),
+                    line: { color: "#ffffff", width: 1.5 },
                   },
-                  {
-                    x: focusSeries.map((row) => row.timestamp),
-                    y: focusSeries.map((row) => row.benchmark_return * 100),
-                    type: "scatter",
-                    mode: "lines",
-                    name: benchmarkSymbol,
-                    line: { color: "#0f766e", width: 2.5 },
-                  },
-                  {
-                    x: focusMarkers.map((row) => row.timestamp),
-                    y: focusMarkers.map((row) => row.portfolio_return * 100),
-                    type: "scatter",
-                    mode: "markers",
-                    name: "Trades",
-                    marker: {
-                      size: 11,
-                      color: focusMarkers.map((row) => (row.action === "BUY" ? "#22c55e" : "#f43f5e")),
-                      symbol: focusMarkers.map((row) => (row.action === "BUY" ? "triangle-up" : "triangle-down")),
-                      line: { color: "#ffffff", width: 1.5 },
-                    },
-                    text: focusMarkers.map((row) => `${row.action} ${row.symbol} ${num(row.quantity)} @ ${num(row.price)}`),
-                    hovertemplate: "%{text}<br>%{x}<br>Portfolio %{y:.2f}%<extra></extra>",
-                  },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                  xaxis: { gridcolor: "#f1f5f9" },
-                  legend: { orientation: "h", x: 0, y: 1.08 },
-                  shapes: focusOpenMarkers.map((marker) => ({
-                    type: "line",
-                    x0: marker.value,
-                    x1: marker.value,
-                    y0: 0,
-                    y1: 1,
-                    yref: "paper",
-                    line: { color: marker.color, dash: marker.dash, width: 2 },
-                  })),
-                  annotations: focusOpenMarkers.map((marker) => ({
-                    x: marker.value,
-                    y: marker.y,
-                    yref: "paper",
-                    text: marker.label,
-                    showarrow: false,
-                    xanchor: "left",
-                    bgcolor: "#ffffff",
-                    bordercolor: marker.color,
-                    borderpad: 4,
-                    font: { color: marker.color, size: 11 },
-                  })),
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
-            </article>
+                  text: focusMarkers.map((row) => `${row.action} ${row.symbol} ${num(row.quantity)} @ ${num(row.price)}`),
+                  hovertemplate: "%{text}<br>%{x}<br>Portfolio %{y:.2f}%<extra></extra>",
+                },
+              ]}
+              layout={{
+                ...plotBaseLayout,
+                yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+                xaxis: { gridcolor: "#f1f5f9" },
+                legend: { orientation: "h", x: 0, y: 1.08 },
+                shapes: focusOpenMarkers.map((marker) => ({
+                  type: "line",
+                  x0: marker.value,
+                  x1: marker.value,
+                  y0: 0,
+                  y1: 1,
+                  yref: "paper",
+                  line: { color: marker.color, dash: marker.dash, width: 2 },
+                })),
+                annotations: focusOpenMarkers.map((marker) => ({
+                  x: marker.value,
+                  y: marker.y,
+                  yref: "paper",
+                  text: marker.label,
+                  showarrow: false,
+                  xanchor: "left",
+                  bgcolor: "#ffffff",
+                  bordercolor: marker.color,
+                  borderpad: 4,
+                  font: { color: marker.color, size: 11 },
+                })),
+              }}
+              config={{ responsive: true, displaylogo: false }}
+            />
+          </article>
 
-            <article className="panel panel-inner">
-              <div className="panel-head">
-                <div>
-                  <span className="panel-kicker">Deep dive</span>
-                  <h2>Contribution by stock today</h2>
-                </div>
+          <article className="panel panel-inner focus-section-gap">
+            <div className="panel-head">
+              <div>
+                <span className="panel-kicker">Deep dive</span>
+                <h2>Contribution by stock today</h2>
               </div>
-              <div className="focus-impact-note">
-                <span className="status-pill">Stocks first, then local subtotal, then FX, then EUR total</span>
-                <span className="status-pill">Local move = stock return in native currency translated at previous FX</span>
-                <span className="status-pill">FX translation = EUR/USD effect after the local move</span>
-              </div>
-              <Plot
-                style={{ width: "100%", height: 360 }}
-                data={[
-                  {
-                    type: "waterfall",
-                    orientation: "v",
-                    x: focusWaterfall.x,
-                    y: focusWaterfall.y,
-                    measure: focusWaterfall.measure,
-                    connector: { line: { color: "#cbd5e1" } },
-                    increasing: { marker: { color: "#2563eb" } },
-                    decreasing: { marker: { color: "#f43f5e" } },
-                    totals: { marker: { color: "#0f172a" } },
-                    customdata: focusWaterfall.customdata,
-                    hovertemplate: "%{x}<br>%{customdata[1]} EUR<br>Return %{customdata[0]}<extra></extra>",
-                  },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  margin: { l: 60, r: 20, t: 24, b: 64 },
-                  yaxis: {
-                    title: { text: "P&L in EUR" },
-                    gridcolor: "#e5e7eb",
-                    zerolinecolor: "#cbd5e1",
-                  },
-                  xaxis: { tickangle: -18 },
-                  showlegend: false,
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
-            </article>
-          </div>
+            </div>
+            <div className="focus-impact-note">
+              <span className="status-pill">Stocks first, then local subtotal, then FX, then EUR total</span>
+              <span className="status-pill">Bars show contribution to performance, labels show local return</span>
+              <span className="status-pill">Hover keeps P&amp;L in EUR</span>
+            </div>
+            <Plot
+              style={{ width: "100%", height: 380 }}
+              data={[
+                {
+                  type: "waterfall",
+                  orientation: "v",
+                  x: focusWaterfall.x,
+                  y: focusWaterfall.y,
+                  measure: focusWaterfall.measure,
+                  connector: { line: { color: "#cbd5e1" } },
+                  increasing: { marker: { color: "#2563eb" } },
+                  decreasing: { marker: { color: "#f43f5e" } },
+                  totals: { marker: { color: "#0f172a" } },
+                  customdata: focusWaterfall.customdata,
+                  text: focusWaterfall.customdata.map((row) => row[0]),
+                  textposition: "outside",
+                  hovertemplate: "%{x}<br>Contribution %{customdata[2]}<br>Local return %{customdata[0]}<br>P&L %{customdata[1]} EUR<extra></extra>",
+                },
+              ]}
+              layout={{
+                ...plotBaseLayout,
+                margin: { l: 60, r: 20, t: 24, b: 64 },
+                yaxis: {
+                  title: { text: "Contribution to return" },
+                  ticksuffix: "%",
+                  gridcolor: "#e5e7eb",
+                  zerolinecolor: "#cbd5e1",
+                },
+                xaxis: { tickangle: -18 },
+                showlegend: false,
+              }}
+              config={{ responsive: true, displaylogo: false }}
+            />
+          </article>
 
           <div className="table-wrap">
             <table className="data-table">
@@ -1285,92 +1299,93 @@ export default function App() {
           </article>
         </section>
 
-        <section className="dashboard-grid">
-          <article className="panel">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Currencies</span>
-                <h2>Local subtotal, then FX translation</h2>
-              </div>
-              <div className="panel-badge">
-                {signedPct(currencyImpact?.total_local_return ?? 0)} local + {signedPct(currencyImpact?.total_fx_impact_return ?? 0)} FX
-              </div>
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <span className="panel-kicker">Window impact</span>
+              <h2>Stocks first, then local subtotal, then FX</h2>
             </div>
-            <div className="focus-impact-note">
-              <span className="status-pill">Selected window in sequence: local move, subtotal, FX impact, EUR total</span>
-              <span className="status-pill">Each currency bar is the native-currency performance translated with the previous FX</span>
+            <div className="panel-badge">
+              {signedPct(windowImpact?.total_local_return ?? 0)} local + {signedPct(currencyImpact?.total_fx_impact_return ?? 0)} FX
             </div>
-            <Plot
-              style={{ width: "100%", height: 340 }}
-              data={[
-                {
-                  type: "waterfall",
-                  orientation: "v",
-                  x: dashboardWaterfall.x,
-                  y: dashboardWaterfall.y,
-                  measure: dashboardWaterfall.measure,
-                  connector: { line: { color: "#cbd5e1" } },
-                  increasing: { marker: { color: "#2563eb" } },
-                  decreasing: { marker: { color: "#f43f5e" } },
-                  totals: { marker: { color: "#0f172a" } },
-                  customdata: dashboardWaterfall.customdata,
-                  hovertemplate: "%{x}<br>%{customdata[1]} EUR<br>Return %{customdata[0]}<extra></extra>",
-                },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                margin: { l: 60, r: 20, t: 24, b: 64 },
-                yaxis: { title: { text: "P&L in EUR" }, gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                xaxis: { tickangle: -16 },
-                showlegend: false,
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
-          </article>
+          </div>
+          <div className="focus-impact-note">
+            <span className="status-pill">Bars show contribution to performance on the selected window</span>
+            <span className="status-pill">Labels show local return per stock</span>
+            <span className="status-pill">Hover keeps P&amp;L in EUR</span>
+          </div>
+          <Plot
+            style={{ width: "100%", height: 360 }}
+            data={[
+              {
+                type: "waterfall",
+                orientation: "v",
+                x: dashboardWaterfall.x,
+                y: dashboardWaterfall.y,
+                measure: dashboardWaterfall.measure,
+                connector: { line: { color: "#cbd5e1" } },
+                increasing: { marker: { color: "#2563eb" } },
+                decreasing: { marker: { color: "#f43f5e" } },
+                totals: { marker: { color: "#0f172a" } },
+                customdata: dashboardWaterfall.customdata,
+                text: dashboardWaterfall.customdata.map((row) => row[0]),
+                textposition: "outside",
+                hovertemplate: "%{x}<br>Contribution %{customdata[2]}<br>Local return %{customdata[0]}<br>P&L %{customdata[1]} EUR<extra></extra>",
+              },
+            ]}
+            layout={{
+              ...plotBaseLayout,
+              margin: { l: 60, r: 20, t: 24, b: 64 },
+              yaxis: { title: { text: "Contribution to return" }, ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+              xaxis: { tickangle: -16 },
+              showlegend: false,
+            }}
+            config={{ responsive: true, displaylogo: false }}
+          />
+        </section>
 
-          <article className="panel">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Currency detail</span>
-                <h2>Return stack on the selected window</h2>
-              </div>
-              <div className="panel-badge">
-                Start book {money(currencyImpact?.total_start_value_base ?? 0, "EUR")}
-              </div>
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <span className="panel-kicker">Currency detail</span>
+              <h2>Return stack on the selected window</h2>
             </div>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Currency</th>
-                    <th>Start local</th>
-                    <th>Start weight</th>
-                    <th>Local return</th>
-                    <th>FX move</th>
-                    <th>FX impact</th>
-                    <th>EUR return</th>
-                    <th>Local P&amp;L</th>
-                    <th>FX P&amp;L</th>
+            <div className="panel-badge">
+              Start book {money(currencyImpact?.total_start_value_base ?? 0, "EUR")}
+            </div>
+          </div>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Currency</th>
+                  <th>Start local</th>
+                  <th>Start weight</th>
+                  <th>Local return</th>
+                  <th>FX move</th>
+                  <th>FX impact</th>
+                  <th>EUR return</th>
+                  <th>Local P&amp;L</th>
+                  <th>FX P&amp;L</th>
+                </tr>
+              </thead>
+              <tbody>
+                {currencyRows.map((row) => (
+                  <tr key={`currency-${row.currency}`}>
+                    <td>{row.currency}</td>
+                    <td>{num(row.start_value_local)} {row.currency}</td>
+                    <td>{pct(row.weight_start)}</td>
+                    <td className={deltaClass(row.local_return)}>{signedPct(row.local_return)}</td>
+                    <td className={deltaClass(row.fx_rate_return)}>{signedPct(row.fx_rate_return)}</td>
+                    <td className={deltaClass(row.fx_impact_return)}>{signedPct(row.fx_impact_return)}</td>
+                    <td className={deltaClass(row.total_return)}>{signedPct(row.total_return)}</td>
+                    <td className={deltaClass(row.local_pnl_base)}>{signedNum(row.local_pnl_base)} EUR</td>
+                    <td className={deltaClass(row.fx_pnl_base)}>{signedNum(row.fx_pnl_base)} EUR</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {currencyRows.map((row) => (
-                    <tr key={`currency-${row.currency}`}>
-                      <td>{row.currency}</td>
-                      <td>{num(row.start_value_local)} {row.currency}</td>
-                      <td>{pct(row.weight_start)}</td>
-                      <td className={deltaClass(row.local_return)}>{signedPct(row.local_return)}</td>
-                      <td className={deltaClass(row.fx_rate_return)}>{signedPct(row.fx_rate_return)}</td>
-                      <td className={deltaClass(row.fx_impact_return)}>{signedPct(row.fx_impact_return)}</td>
-                      <td className={deltaClass(row.total_return)}>{signedPct(row.total_return)}</td>
-                      <td className={deltaClass(row.local_pnl_base)}>{signedNum(row.local_pnl_base)} EUR</td>
-                      <td className={deltaClass(row.fx_pnl_base)}>{signedNum(row.fx_pnl_base)} EUR</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </article>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section className="insight-grid">

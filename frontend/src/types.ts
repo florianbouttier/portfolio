@@ -123,6 +123,26 @@ export interface AttributionResponse {
   rows: AttributionRow[];
 }
 
+export interface WindowImpactRow {
+  symbol: string;
+  currency: string;
+  start_value_base: number;
+  local_pnl_base: number;
+  local_return_pct: number;
+  local_contribution_pct: number;
+}
+
+export interface WindowImpactResponse {
+  account: Account;
+  start: string;
+  end: string;
+  base_currency: string;
+  total_start_value_base: number;
+  total_local_pnl_base: number;
+  total_local_return: number;
+  rows: WindowImpactRow[];
+}
+
 export interface PortfolioChangeRow {
   symbol: string;
   qty_start: number;

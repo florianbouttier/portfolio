@@ -1660,6 +1660,132 @@ class AnalyticsEngine:
             "rows": rows.to_dicts(),
         }
 
+    def window_impact(
+        self,
+        account: str,
+        start: date | None = None,
+        end: date | None = None,
+        base_currency: str = "EUR",
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> dict[str, object]:
+        window = self._window_from_data(account, start, end)
+        symbols = self._selected_symbols(
+            account,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+            end=window.end,
+        )
+        if not symbols:
+            return {
+                "account": account,
+                "start": window.start,
+                "end": window.end,
+                "base_currency": base_currency.upper(),
+                "total_start_value_base": 0.0,
+                "total_local_pnl_base": 0.0,
+                "total_local_return": 0.0,
+                "rows": [],
+            }
+
+        total_start_value_base = 0.0
+        rows: list[dict[str, object]] = []
+        currency_map = self._symbol_currency_map(account, symbols, end=window.end)
+        tx = self._investable_transactions(account)
+
+        for symbol in symbols:
+            currency = currency_map.get(symbol, "USD").upper()
+            local_series = self._selection_series(account, [symbol], start=window.start, end=window.end)
+            if local_series.is_empty():
+                continue
+
+            start_value_local = float(local_series.select(pl.col("value").first()).item() or 0.0)
+            compounded_local_return = float(
+                local_series.select(((pl.col("daily_return") + 1.0).product() - 1.0)).item() or 0.0
+            )
+            fx_series = self._fx_history_series(currency, base_currency.upper(), window.start, window.end)
+            fx_rate_start = float(fx_series.select(pl.col("fx_rate").first()).item() or 1.0)
+            start_value_base = start_value_local * fx_rate_start
+            total_start_value_base += start_value_base
+
+            qty_before_start = (
+                tx.filter((pl.col("symbol") == pl.lit(symbol)) & (pl.col("date") < pl.lit(window.start)))
+                .select(pl.sum("quantity_delta"))
+                .item()
+                or 0.0
+            )
+            qty_end = (
+                tx.filter((pl.col("symbol") == pl.lit(symbol)) & (pl.col("date") <= pl.lit(window.end)))
+                .select(pl.sum("quantity_delta"))
+                .item()
+                or 0.0
+            )
+
+            price_window = self._prices_for_symbols([symbol], window.start, window.end, account)
+            start_price = (
+                price_window.lazy()
+                .filter(pl.col("date") <= pl.lit(window.start))
+                .sort("date")
+                .select(pl.col("close").last())
+                .collect()
+                .item()
+                if not price_window.is_empty()
+                else 0.0
+            )
+            end_price = (
+                price_window.lazy()
+                .filter(pl.col("date") <= pl.lit(window.end))
+                .sort("date")
+                .select(pl.col("close").last())
+                .collect()
+                .item()
+                if not price_window.is_empty()
+                else 0.0
+            )
+            flow_sum_local = (
+                tx.filter(
+                    (pl.col("symbol") == pl.lit(symbol))
+                    & (pl.col("date") >= pl.lit(window.start))
+                    & (pl.col("date") <= pl.lit(window.end))
+                    & (pl.col("action").is_in(["BUY", "SELL", "DIVIDEND", "FEE", "TAX"]))
+                )
+                .select(pl.sum("amount"))
+                .item()
+                or 0.0
+            )
+            start_value_local_snapshot = float(qty_before_start) * float(start_price or 0.0)
+            end_value_local_snapshot = float(qty_end) * float(end_price or 0.0)
+            local_pnl_local = end_value_local_snapshot - start_value_local_snapshot + float(flow_sum_local)
+            local_pnl_base = local_pnl_local * fx_rate_start
+
+            rows.append(
+                {
+                    "symbol": symbol,
+                    "currency": currency,
+                    "start_value_base": start_value_base,
+                    "local_pnl_base": local_pnl_base,
+                    "local_return_pct": compounded_local_return,
+                    "local_contribution_pct": 0.0,
+                }
+            )
+
+        rows.sort(key=lambda row: abs(float(row["local_pnl_base"])), reverse=True)
+        total_local_pnl_base = sum(float(row["local_pnl_base"]) for row in rows)
+        if total_start_value_base > 0:
+            for row in rows:
+                row["local_contribution_pct"] = float(row["local_pnl_base"]) / total_start_value_base
+
+        return {
+            "account": account,
+            "start": window.start,
+            "end": window.end,
+            "base_currency": base_currency.upper(),
+            "total_start_value_base": total_start_value_base,
+            "total_local_pnl_base": total_local_pnl_base,
+            "total_local_return": (total_local_pnl_base / total_start_value_base) if total_start_value_base > 0 else 0.0,
+            "rows": rows,
+        }
+
     def portfolio_composition(
         self,
         account: str,

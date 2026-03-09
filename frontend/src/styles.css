@@ -247,6 +247,10 @@ select {
   gap: 12px;
 }
 
+.focus-section-gap {
+  margin-top: 18px;
+}
+
 .focus-card {
   min-height: 120px;
   border-radius: 22px;

@@ -164,6 +164,26 @@ class AttributionResponse(BaseModel):
     rows: list[AttributionRow]
 
 
+class WindowImpactRow(BaseModel):
+    symbol: str
+    currency: str
+    start_value_base: float
+    local_pnl_base: float
+    local_return_pct: float
+    local_contribution_pct: float
+
+
+class WindowImpactResponse(BaseModel):
+    account: Account
+    start: date
+    end: date
+    base_currency: str
+    total_start_value_base: float
+    total_local_pnl_base: float
+    total_local_return: float
+    rows: list[WindowImpactRow]
+
+
 class PortfolioChangeRow(BaseModel):
     symbol: str
     qty_start: float

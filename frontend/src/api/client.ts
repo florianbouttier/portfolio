@@ -11,6 +11,7 @@ import type {
   PortfolioCompositionResponse,
   PortfolioSeriesResponse,
   PortfolioSummaryResponse,
+  WindowImpactResponse,
 } from "../types";
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -231,4 +232,22 @@ export async function fetchPortfolioChanges(params: {
   params.includeSymbols?.forEach((s) => query.append("include_symbols", s));
   params.excludeSymbols?.forEach((s) => query.append("exclude_symbols", s));
   return request<PortfolioChangesResponse>(`/portfolio/changes?${query.toString()}`);
+}
+
+export async function fetchWindowImpact(params: {
+  account: string;
+  start?: string;
+  end?: string;
+  baseCurrency?: string;
+  includeSymbols?: string[];
+  excludeSymbols?: string[];
+}): Promise<WindowImpactResponse> {
+  const query = new URLSearchParams();
+  query.append("account", params.account);
+  if (params.start) query.append("start", params.start);
+  if (params.end) query.append("end", params.end);
+  if (params.baseCurrency) query.append("base_currency", params.baseCurrency);
+  params.includeSymbols?.forEach((s) => query.append("include_symbols", s));
+  params.excludeSymbols?.forEach((s) => query.append("exclude_symbols", s));
+  return request<WindowImpactResponse>(`/portfolio/window-impact?${query.toString()}`);
 }
