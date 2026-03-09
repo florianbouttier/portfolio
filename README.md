@@ -8,6 +8,14 @@ Interactive web app to analyze `CTO` and `PEA` accounts with a focus on CTO vs S
 - Frontend: React + TypeScript + Vite + Plotly
 - Storage: local CSV/parquet (`data/`)
 
+## Prerequisites
+
+- Python 3.11+
+- Node.js 20+ and npm
+
+If the machine does not provide them globally, the repo can use local runtimes placed
+under `.tools/`.
+
 ## Repository Structure
 
 - `backend/`: API + analytics engine (Polars)
@@ -26,9 +34,9 @@ make run
 Then open:
 
 - Frontend: <http://localhost:5173>
-- Backend docs: <http://localhost:8000/docs>
+- Backend docs: <http://localhost:8001/docs>
 
-If port `8000` or `5173` is already used:
+If port `8001` or `5173` is already used:
 
 ```bash
 BACKEND_PORT=8001 FRONTEND_PORT=5174 make run

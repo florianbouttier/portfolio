@@ -1,10 +1,13 @@
-PYTHON ?= python3
+LOCAL_PYTHON := $(firstword $(wildcard .tools/python/*/bin/python3.11) $(wildcard .tools/python/*/bin/python3))
+PYTHON ?= $(if $(LOCAL_PYTHON),$(LOCAL_PYTHON),python3)
 VENV ?= .venv
 BACKEND_HOST ?= 0.0.0.0
 BACKEND_PORT ?= 8001
 FRONTEND_HOST ?= 0.0.0.0
 FRONTEND_PORT ?= 5173
 API_ORIGIN ?= http://localhost:$(BACKEND_PORT)
+NODE_BIN_DIR := $(abspath .tools/node/bin)
+NPM ?= npm
 PYBIN := $(VENV)/bin/python
 
 ifneq (,$(wildcard .env))
@@ -22,7 +25,7 @@ backend-install:
 	$(PYBIN) -m pip install -e 'backend[dev]'
 
 frontend-install:
-	cd frontend && npm install
+	cd frontend && PATH="$(NODE_BIN_DIR):$$PATH" $(NPM) install
 
 ingest:
 	cd backend && ../$(VENV)/bin/python scripts/load_sample_data.py
@@ -34,7 +37,7 @@ backend:
 	cd backend && ../$(PYBIN) -m uvicorn app.main:app --reload --host $(BACKEND_HOST) --port $(BACKEND_PORT)
 
 frontend:
-	cd frontend && VITE_API_URL=$(API_ORIGIN) npm run dev -- --host $(FRONTEND_HOST) --port $(FRONTEND_PORT)
+	cd frontend && PATH="$(NODE_BIN_DIR):$$PATH" VITE_API_URL=$(API_ORIGIN) $(NPM) run dev -- --host $(FRONTEND_HOST) --port $(FRONTEND_PORT)
 
 stop:
 	@ps -axo pid=,command= | awk '/uvicorn/ && /app.main:app/ && /$(BACKEND_PORT)/ && !/awk/ {print $$1}' | xargs kill -9 2>/dev/null || true

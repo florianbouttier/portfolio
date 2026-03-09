@@ -43,6 +43,7 @@ Extra scripts:
 
 - Python virtualenv lives at repo root in `.venv/`.
 - Frontend dependencies live in `frontend/node_modules/`.
+- The repo can use local runtimes under `.tools/` when the machine is missing Python 3.11+ or Node.js.
 - Root `.env` is used for IBKR-related secrets. Never commit it.
 - Default ports are defined by `Makefile`:
   - backend: `8001`
