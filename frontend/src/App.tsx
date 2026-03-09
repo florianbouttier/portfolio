@@ -31,13 +31,25 @@ import type {
 } from "./types";
 import { downloadCsv } from "./utils/csv";
 
+function formatPctMagnitude(value: number): string {
+  const scaled = value * 100;
+  if (!Number.isFinite(scaled) || Math.abs(scaled) < 1e-12) {
+    return "0.00";
+  }
+  const rendered = scaled.toPrecision(2);
+  if (rendered.includes("e")) {
+    return scaled.toFixed(2);
+  }
+  return `${Number(rendered)}`;
+}
+
 function pct(value: number): string {
-  return `${(value * 100).toFixed(2)}%`;
+  return `${formatPctMagnitude(value)}%`;
 }
 
 function signedPct(value: number): string {
   const sign = value > 0 ? "+" : "";
-  return `${sign}${(value * 100).toFixed(2)}%`;
+  return `${sign}${formatPctMagnitude(value)}%`;
 }
 
 function num(value: number): string {
@@ -464,6 +476,64 @@ export default function App() {
     () => [...focusRows].sort((a, b) => Math.abs(b.contribution_pct) - Math.abs(a.contribution_pct)),
     [focusRows]
   );
+  const focusWaterfall = useMemo(() => {
+    const localRows = focusImpactRows.filter((row) => Math.abs(row.local_pnl) >= 0.01);
+    return {
+      x: [
+        ...localRows.map((row) => row.symbol),
+        "Local subtotal",
+        "FX translation",
+        "EUR total",
+      ],
+      y: [
+        ...localRows.map((row) => row.local_pnl),
+        focusToday?.local_pnl ?? 0,
+        focusToday?.fx_pnl ?? 0,
+        focusToday?.portfolio_pnl ?? 0,
+      ],
+      measure: [
+        ...localRows.map(() => "relative" as const),
+        "total" as const,
+        "relative" as const,
+        "total" as const,
+      ],
+      customdata: [
+        ...localRows.map((row) => [signedPct(row.local_return_pct), signedNum(row.local_pnl)]),
+        [signedPct(focusToday?.local_return ?? 0), signedNum(focusToday?.local_pnl ?? 0)],
+        [signedPct(focusToday?.fx_impact_return ?? 0), signedNum(focusToday?.fx_pnl ?? 0)],
+        [signedPct(focusToday?.portfolio_return ?? 0), signedNum(focusToday?.portfolio_pnl ?? 0)],
+      ],
+    };
+  }, [focusImpactRows, focusToday]);
+  const dashboardWaterfall = useMemo(() => {
+    const localRows = currencyRows.filter((row) => Math.abs(row.local_pnl_base) >= 0.01);
+    return {
+      x: [
+        ...localRows.map((row) => `${row.currency} local`),
+        "Local subtotal",
+        "FX translation",
+        "EUR total",
+      ],
+      y: [
+        ...localRows.map((row) => row.local_pnl_base),
+        currencyImpact?.total_local_pnl_base ?? 0,
+        currencyImpact?.total_fx_pnl_base ?? 0,
+        currencyImpact?.total_pnl_base ?? 0,
+      ],
+      measure: [
+        ...localRows.map(() => "relative" as const),
+        "total" as const,
+        "relative" as const,
+        "total" as const,
+      ],
+      customdata: [
+        ...localRows.map((row) => [signedPct(row.local_return), signedNum(row.local_pnl_base)]),
+        [signedPct(currencyImpact?.total_local_return ?? 0), signedNum(currencyImpact?.total_local_pnl_base ?? 0)],
+        [signedPct(currencyImpact?.total_fx_impact_return ?? 0), signedNum(currencyImpact?.total_fx_pnl_base ?? 0)],
+        [signedPct(currencyImpact?.total_return ?? 0), signedNum(currencyImpact?.total_pnl_base ?? 0)],
+      ],
+    };
+  }, [currencyImpact, currencyRows]);
   const focusTopMover = focusImpactRows[0] ?? null;
   const focusWorstMover = [...focusRows].sort((a, b) => a.contribution_pct - b.contribution_pct)[0] ?? null;
   const focusOpenMarkers = [
@@ -483,6 +553,15 @@ export default function App() {
           color: "#0f172a",
           dash: "dash" as const,
           y: 0.78,
+        }
+      : null,
+    focusToday?.market_close
+      ? {
+          value: focusToday.market_close,
+          label: `Cash close ${formatParisTime(focusToday.market_close)} Paris`,
+          color: "#475569",
+          dash: "dot" as const,
+          y: 0.64,
         }
       : null,
   ].filter(Boolean) as Array<{ value: string; label: string; color: string; dash: "dot" | "dash"; y: number }>;
@@ -594,6 +673,7 @@ export default function App() {
             <span className="status-pill">Paris snapshot {formatParisDateTime(focusToday?.as_of)}</span>
             <span className="status-pill">US pre-market {formatNyTime(focusToday?.premarket_open)} NY · {formatParisTime(focusToday?.premarket_open)} Paris</span>
             <span className="status-pill">US cash open {formatNyTime(focusToday?.market_open)} NY · {formatParisTime(focusToday?.market_open)} Paris</span>
+            <span className="status-pill">US cash close {formatNyTime(focusToday?.market_close)} NY · {formatParisTime(focusToday?.market_close)} Paris</span>
           </div>
 
           <div className="focus-strip">
@@ -721,90 +801,40 @@ export default function App() {
                 </div>
               </div>
               <div className="focus-impact-note">
-                <span className="status-pill">Sorted by portfolio impact</span>
-                <span className="status-pill">Contribution = P&amp;L / previous invested book</span>
-                <span className="status-pill">Day return = stock move since previous close</span>
+                <span className="status-pill">Stocks first, then local subtotal, then FX, then EUR total</span>
+                <span className="status-pill">Local move = stock return in native currency translated at previous FX</span>
+                <span className="status-pill">FX translation = EUR/USD effect after the local move</span>
               </div>
-              <div className="focus-impact-stack">
-                <Plot
-                  style={{ width: "100%", height: 220 }}
-                  data={[
-                    {
-                      x: focusImpactRows.map((row) => row.contribution_pct * 100),
-                      y: focusImpactRows.map((row) => row.symbol),
-                      type: "bar",
-                      orientation: "h",
-                      name: "Contribution",
-                      texttemplate: "%{x:.2f}%",
-                      textposition: "outside",
-                      cliponaxis: false,
-                      customdata: focusImpactRows.map((row) => [row.pnl, row.weight * 100]),
-                      hovertemplate:
-                        "%{y}<br>Contribution %{x:.2f}%<br>P&L %{customdata[0]:.0f} EUR<br>Weight %{customdata[1]:.2f}%<extra></extra>",
-                      marker: {
-                        color: focusImpactRows.map((row) => (row.contribution_pct >= 0 ? "#22c55e" : "#f43f5e")),
-                      },
-                    },
-                  ]}
-                  layout={{
-                    ...plotBaseLayout,
-                    margin: { l: 82, r: 52, t: 24, b: 46 },
-                    showlegend: false,
-                    yaxis: {
-                      categoryorder: "array",
-                      categoryarray: focusImpactRows.map((row) => row.symbol),
-                      automargin: true,
-                      gridcolor: "#f1f5f9",
-                    },
-                    xaxis: {
-                      title: { text: "Contribution to portfolio return" },
-                      ticksuffix: "%",
-                      gridcolor: "#e5e7eb",
-                      zerolinecolor: "#cbd5e1",
-                    },
-                  }}
-                  config={{ responsive: true, displaylogo: false }}
-                />
-                <Plot
-                  style={{ width: "100%", height: 220 }}
-                  data={[
-                    {
-                      x: focusImpactRows.map((row) => row.return_pct * 100),
-                      y: focusImpactRows.map((row) => row.symbol),
-                      type: "bar",
-                      orientation: "h",
-                      name: "Day return",
-                      texttemplate: "%{x:.2f}%",
-                      textposition: "outside",
-                      cliponaxis: false,
-                      customdata: focusImpactRows.map((row) => [row.pnl, row.contribution_pct * 100]),
-                      hovertemplate:
-                        "%{y}<br>Day return %{x:.2f}%<br>P&L %{customdata[0]:.0f} EUR<br>Contribution %{customdata[1]:.2f}%<extra></extra>",
-                      marker: {
-                        color: focusImpactRows.map((row) => (row.return_pct >= 0 ? "#2563eb" : "#f43f5e")),
-                      },
-                    },
-                  ]}
-                  layout={{
-                    ...plotBaseLayout,
-                    margin: { l: 82, r: 52, t: 12, b: 46 },
-                    showlegend: false,
-                    yaxis: {
-                      categoryorder: "array",
-                      categoryarray: focusImpactRows.map((row) => row.symbol),
-                      automargin: true,
-                      gridcolor: "#f1f5f9",
-                    },
-                    xaxis: {
-                      title: { text: "Stock day return" },
-                      ticksuffix: "%",
-                      gridcolor: "#e5e7eb",
-                      zerolinecolor: "#cbd5e1",
-                    },
-                  }}
-                  config={{ responsive: true, displaylogo: false }}
-                />
-              </div>
+              <Plot
+                style={{ width: "100%", height: 360 }}
+                data={[
+                  {
+                    type: "waterfall",
+                    orientation: "v",
+                    x: focusWaterfall.x,
+                    y: focusWaterfall.y,
+                    measure: focusWaterfall.measure,
+                    connector: { line: { color: "#cbd5e1" } },
+                    increasing: { marker: { color: "#2563eb" } },
+                    decreasing: { marker: { color: "#f43f5e" } },
+                    totals: { marker: { color: "#0f172a" } },
+                    customdata: focusWaterfall.customdata,
+                    hovertemplate: "%{x}<br>%{customdata[1]} EUR<br>Return %{customdata[0]}<extra></extra>",
+                  },
+                ]}
+                layout={{
+                  ...plotBaseLayout,
+                  margin: { l: 60, r: 20, t: 24, b: 64 },
+                  yaxis: {
+                    title: { text: "P&L in EUR" },
+                    gridcolor: "#e5e7eb",
+                    zerolinecolor: "#cbd5e1",
+                  },
+                  xaxis: { tickangle: -18 },
+                  showlegend: false,
+                }}
+                config={{ responsive: true, displaylogo: false }}
+              />
             </article>
           </div>
 
@@ -1260,40 +1290,39 @@ export default function App() {
             <div className="panel-head">
               <div>
                 <span className="panel-kicker">Currencies</span>
-                <h2>Local performance vs FX translation</h2>
+                <h2>Local subtotal, then FX translation</h2>
               </div>
               <div className="panel-badge">
                 {signedPct(currencyImpact?.total_local_return ?? 0)} local + {signedPct(currencyImpact?.total_fx_impact_return ?? 0)} FX
               </div>
             </div>
+            <div className="focus-impact-note">
+              <span className="status-pill">Selected window in sequence: local move, subtotal, FX impact, EUR total</span>
+              <span className="status-pill">Each currency bar is the native-currency performance translated with the previous FX</span>
+            </div>
             <Plot
-              style={{ width: "100%", height: 320 }}
+              style={{ width: "100%", height: 340 }}
               data={[
                 {
-                  x: currencyRows.map((row) => row.local_pnl_base),
-                  y: currencyRows.map((row) => row.currency),
-                  type: "bar",
-                  orientation: "h",
-                  name: "Local move",
-                  marker: { color: "#2563eb" },
-                  hovertemplate: "%{y}<br>Local P&L %{x:.2f} EUR<extra></extra>",
-                },
-                {
-                  x: currencyRows.map((row) => row.fx_pnl_base),
-                  y: currencyRows.map((row) => row.currency),
-                  type: "bar",
-                  orientation: "h",
-                  name: "FX translation",
-                  marker: { color: "#d97706" },
-                  hovertemplate: "%{y}<br>FX P&L %{x:.2f} EUR<extra></extra>",
+                  type: "waterfall",
+                  orientation: "v",
+                  x: dashboardWaterfall.x,
+                  y: dashboardWaterfall.y,
+                  measure: dashboardWaterfall.measure,
+                  connector: { line: { color: "#cbd5e1" } },
+                  increasing: { marker: { color: "#2563eb" } },
+                  decreasing: { marker: { color: "#f43f5e" } },
+                  totals: { marker: { color: "#0f172a" } },
+                  customdata: dashboardWaterfall.customdata,
+                  hovertemplate: "%{x}<br>%{customdata[1]} EUR<br>Return %{customdata[0]}<extra></extra>",
                 },
               ]}
               layout={{
                 ...plotBaseLayout,
-                barmode: "relative",
-                xaxis: { title: { text: "P&L on start-of-window book (EUR)" }, gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                yaxis: { automargin: true, gridcolor: "#f1f5f9" },
-                legend: { orientation: "h", x: 0, y: 1.08 },
+                margin: { l: 60, r: 20, t: 24, b: 64 },
+                yaxis: { title: { text: "P&L in EUR" }, gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+                xaxis: { tickangle: -16 },
+                showlegend: false,
               }}
               config={{ responsive: true, displaylogo: false }}
             />

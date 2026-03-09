@@ -240,6 +240,7 @@ export interface FocusTodayResponse {
   as_of: string;
   premarket_open: string | null;
   market_open: string | null;
+  market_close: string | null;
   market_timezone: string | null;
   portfolio_return: number;
   benchmark_return: number;

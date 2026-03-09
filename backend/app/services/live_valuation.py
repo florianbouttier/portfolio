@@ -224,16 +224,24 @@ def _previous_close_from_meta(meta: dict[str, object], fallback: float = 0.0) ->
 
 
 def _trading_period_start(meta: dict[str, object], period: str) -> datetime | None:
+    return _trading_period_boundary(meta, period, "start")
+
+
+def _trading_period_end(meta: dict[str, object], period: str) -> datetime | None:
+    return _trading_period_boundary(meta, period, "end")
+
+
+def _trading_period_boundary(meta: dict[str, object], period: str, boundary: str) -> datetime | None:
     current_trading_period = meta.get("currentTradingPeriod")
     if not isinstance(current_trading_period, dict):
         return None
     raw_period = current_trading_period.get(period)
     if not isinstance(raw_period, dict):
         return None
-    start_raw = raw_period.get("start")
-    if not isinstance(start_raw, (int, float)):
+    raw_value = raw_period.get(boundary)
+    if not isinstance(raw_value, (int, float)):
         return None
-    return datetime.fromtimestamp(int(start_raw), tz=timezone.utc)
+    return datetime.fromtimestamp(int(raw_value), tz=timezone.utc)
 
 
 def _decompose_local_then_fx(
@@ -1057,6 +1065,7 @@ def portfolio_focus_today(
 
     benchmark_premarket_open = _trading_period_start(benchmark_meta, "pre")
     benchmark_market_open = _trading_period_start(benchmark_meta, "regular")
+    benchmark_market_close = _trading_period_end(benchmark_meta, "regular")
     benchmark_timezone = str(
         benchmark_meta.get("exchangeTimezoneName")
         or ((benchmark_meta.get("currentTradingPeriod") or {}).get("regular") or {}).get("timezone")
@@ -1084,6 +1093,7 @@ def portfolio_focus_today(
         "as_of": as_of,
         "premarket_open": benchmark_premarket_open.isoformat() if benchmark_premarket_open else None,
         "market_open": benchmark_market_open.isoformat() if benchmark_market_open else None,
+        "market_close": benchmark_market_close.isoformat() if benchmark_market_close else None,
         "market_timezone": benchmark_timezone,
         "portfolio_return": portfolio_return,
         "benchmark_return": benchmark_return,

@@ -300,6 +300,7 @@ class FocusTodayResponse(BaseModel):
     as_of: str
     premarket_open: str | None = None
     market_open: str | None = None
+    market_close: str | None = None
     market_timezone: str | None = None
     portfolio_return: float
     benchmark_return: float
