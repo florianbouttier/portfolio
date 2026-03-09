@@ -247,6 +247,9 @@ class FocusTodayResponse(BaseModel):
     base_currency: str
     session: str
     as_of: str
+    premarket_open: str | None = None
+    market_open: str | None = None
+    market_timezone: str | None = None
     portfolio_return: float
     benchmark_return: float
     return_gap: float

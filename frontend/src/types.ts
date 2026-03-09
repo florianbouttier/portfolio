@@ -187,6 +187,9 @@ export interface FocusTodayResponse {
   base_currency: string;
   session: string;
   as_of: string;
+  premarket_open: string | null;
+  market_open: string | null;
+  market_timezone: string | null;
   portfolio_return: number;
   benchmark_return: number;
   return_gap: number;

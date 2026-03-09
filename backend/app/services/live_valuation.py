@@ -223,6 +223,19 @@ def _previous_close_from_meta(meta: dict[str, object], fallback: float = 0.0) ->
     )
 
 
+def _trading_period_start(meta: dict[str, object], period: str) -> datetime | None:
+    current_trading_period = meta.get("currentTradingPeriod")
+    if not isinstance(current_trading_period, dict):
+        return None
+    raw_period = current_trading_period.get(period)
+    if not isinstance(raw_period, dict):
+        return None
+    start_raw = raw_period.get("start")
+    if not isinstance(start_raw, (int, float)):
+        return None
+    return datetime.fromtimestamp(int(start_raw), tz=timezone.utc)
+
+
 def _fetch_last_prices_stooq(symbols: list[str]) -> dict[str, float]:
     prices: dict[str, float] = {}
     for symbol in symbols:
@@ -967,6 +980,14 @@ def portfolio_focus_today(
     if fx_as_of is not None:
         as_of_candidates.append(fx_as_of)
 
+    benchmark_premarket_open = _trading_period_start(benchmark_meta, "pre")
+    benchmark_market_open = _trading_period_start(benchmark_meta, "regular")
+    benchmark_timezone = str(
+        benchmark_meta.get("exchangeTimezoneName")
+        or ((benchmark_meta.get("currentTradingPeriod") or {}).get("regular") or {}).get("timezone")
+        or ""
+    )
+
     session = benchmark_session if benchmark_session else (session_labels[0] if session_labels else fx_session)
     as_of = max(as_of_candidates).isoformat() if as_of_candidates else datetime.now(timezone.utc).isoformat()
 
@@ -986,6 +1007,9 @@ def portfolio_focus_today(
         "base_currency": base_currency.upper(),
         "session": session,
         "as_of": as_of,
+        "premarket_open": benchmark_premarket_open.isoformat() if benchmark_premarket_open else None,
+        "market_open": benchmark_market_open.isoformat() if benchmark_market_open else None,
+        "market_timezone": benchmark_timezone,
         "portfolio_return": portfolio_return,
         "benchmark_return": benchmark_return,
         "return_gap": portfolio_return - benchmark_return,

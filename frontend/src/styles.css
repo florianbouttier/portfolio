@@ -223,8 +223,15 @@ select {
 
 .focus-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 14px;
+  margin-bottom: 18px;
+}
+
+.focus-timeline-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-bottom: 18px;
 }
 
@@ -563,6 +570,10 @@ pre,
   .donut-grid,
   .focus-strip {
     grid-template-columns: 1fr;
+  }
+
+  .focus-timeline-meta {
+    flex-direction: column;
   }
 
   .metric-strip {

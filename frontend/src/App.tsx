@@ -55,6 +55,58 @@ function signedNum(value: number): string {
   return `${sign}${num(value)}`;
 }
 
+function formatDateInput(date: Date): string {
+  const year = date.getFullYear();
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function shiftDays(date: Date, days: number): Date {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function buildDefaultWindow(boundsStart: string): { start: string; end: string } {
+  const today = new Date();
+  const end = formatDateInput(today);
+  const rollingStart = formatDateInput(shiftDays(today, -7));
+  const start = rollingStart < boundsStart ? boundsStart : rollingStart;
+  return { start, end: end < start ? start : end };
+}
+
+function formatParisDateTime(value: string | null | undefined): string {
+  if (!value) return "...";
+  return new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "Europe/Paris",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+function formatParisTime(value: string | null | undefined): string {
+  if (!value) return "...";
+  return new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "Europe/Paris",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+function formatNyTime(value: string | null | undefined): string {
+  if (!value) return "...";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(value));
+}
+
 function asInputSymbols(raw: string): string[] {
   return raw
     .split(",")
@@ -206,8 +258,9 @@ export default function App() {
           fetchPortfolioSummary(account),
         ]);
         if (canceled) return;
-        setStart(bounds.start);
-        setEnd(bounds.end);
+        const nextWindow = buildDefaultWindow(bounds.start);
+        setStart(nextWindow.start);
+        setEnd(nextWindow.end);
         setSummary(summaryResponse);
       } catch (err) {
         if (!canceled) {
@@ -393,6 +446,32 @@ export default function App() {
   const focusRows = focusToday?.rows ?? [];
   const focusSeries = focusToday?.series ?? [];
   const focusMarkers = focusToday?.trade_markers ?? [];
+  const focusImpactRows = useMemo(
+    () => [...focusRows].sort((a, b) => Math.abs(b.contribution_pct) - Math.abs(a.contribution_pct)),
+    [focusRows]
+  );
+  const focusTopMover = focusImpactRows[0] ?? null;
+  const focusWorstMover = [...focusRows].sort((a, b) => a.contribution_pct - b.contribution_pct)[0] ?? null;
+  const focusOpenMarkers = [
+    focusToday?.premarket_open
+      ? {
+          value: focusToday.premarket_open,
+          label: `Pre-market ${formatParisTime(focusToday.premarket_open)} Paris`,
+          color: "#d97706",
+          dash: "dot" as const,
+          y: 0.92,
+        }
+      : null,
+    focusToday?.market_open
+      ? {
+          value: focusToday.market_open,
+          label: `Cash open ${formatParisTime(focusToday.market_open)} Paris`,
+          color: "#0f172a",
+          dash: "dash" as const,
+          y: 0.78,
+        }
+      : null,
+  ].filter(Boolean) as Array<{ value: string; label: string; color: string; dash: "dot" | "dash"; y: number }>;
 
   const plotBaseLayout = {
     paper_bgcolor: "rgba(0,0,0,0)",
@@ -493,8 +572,14 @@ export default function App() {
               <h2>Previous close to latest quoted price</h2>
             </div>
             <div className="panel-badge">
-              {focusToday?.session ?? "regular"} · {focusToday?.as_of ? new Date(focusToday.as_of).toLocaleString() : "..."}
+              {focusToday?.session ?? "regular"} · {formatParisDateTime(focusToday?.as_of)}
             </div>
+          </div>
+
+          <div className="focus-timeline-meta">
+            <span className="status-pill">Paris snapshot {formatParisDateTime(focusToday?.as_of)}</span>
+            <span className="status-pill">US pre-market {formatNyTime(focusToday?.premarket_open)} NY · {formatParisTime(focusToday?.premarket_open)} Paris</span>
+            <span className="status-pill">US cash open {formatNyTime(focusToday?.market_open)} NY · {formatParisTime(focusToday?.market_open)} Paris</span>
           </div>
 
           <div className="focus-strip">
@@ -517,6 +602,16 @@ export default function App() {
               <span className="metric-label">Reference base</span>
               <strong>{money(focusToday?.previous_value ?? 0, "EUR")}</strong>
               <small>yesterday close invested book</small>
+            </article>
+            <article className={`focus-card ${deltaClass(focusTopMover?.contribution_pct ?? 0)}`}>
+              <span className="metric-label">Top driver</span>
+              <strong>{focusTopMover?.symbol ?? "..."}</strong>
+              <small>{focusTopMover ? `${signedPct(focusTopMover.contribution_pct)} · ${signedNum(focusTopMover.pnl)} EUR` : "No move"}</small>
+            </article>
+            <article className={`focus-card ${deltaClass(focusWorstMover?.contribution_pct ?? 0)}`}>
+              <span className="metric-label">Lagging name</span>
+              <strong>{focusWorstMover?.symbol ?? "..."}</strong>
+              <small>{focusWorstMover ? `${signedPct(focusWorstMover.contribution_pct)} · ${signedNum(focusWorstMover.pnl)} EUR` : "No move"}</small>
             </article>
           </div>
 
@@ -568,6 +663,27 @@ export default function App() {
                   yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
                   xaxis: { gridcolor: "#f1f5f9" },
                   legend: { orientation: "h", x: 0, y: 1.08 },
+                  shapes: focusOpenMarkers.map((marker) => ({
+                    type: "line",
+                    x0: marker.value,
+                    x1: marker.value,
+                    y0: 0,
+                    y1: 1,
+                    yref: "paper",
+                    line: { color: marker.color, dash: marker.dash, width: 2 },
+                  })),
+                  annotations: focusOpenMarkers.map((marker) => ({
+                    x: marker.value,
+                    y: marker.y,
+                    yref: "paper",
+                    text: marker.label,
+                    showarrow: false,
+                    xanchor: "left",
+                    bgcolor: "#ffffff",
+                    bordercolor: marker.color,
+                    borderpad: 4,
+                    font: { color: marker.color, size: 11 },
+                  })),
                 }}
                 config={{ responsive: true, displaylogo: false }}
               />
@@ -584,18 +700,62 @@ export default function App() {
                 style={{ width: "100%", height: 340 }}
                 data={[
                   {
-                    x: focusRows.map((row) => row.symbol),
-                    y: focusRows.map((row) => row.contribution_pct * 100),
+                    x: focusImpactRows.map((row) => row.contribution_pct * 100),
+                    y: focusImpactRows.map((row) => row.symbol),
                     type: "bar",
+                    orientation: "h",
+                    name: "Contribution",
+                    text: focusImpactRows.map((row) => `${signedNum(row.pnl)} EUR`),
+                    textposition: "outside",
+                    cliponaxis: false,
+                    customdata: focusImpactRows.map((row) => [row.return_pct * 100, row.weight * 100]),
+                    hovertemplate:
+                      "%{y}<br>Contribution %{x:.2f}%<br>Day return %{customdata[0]:.2f}%<br>Weight %{customdata[1]:.2f}%<extra></extra>",
                     marker: {
-                      color: focusRows.map((row) => (row.contribution_pct >= 0 ? "#22c55e" : "#f43f5e")),
+                      color: focusImpactRows.map((row) => (row.contribution_pct >= 0 ? "#22c55e" : "#f43f5e")),
+                    },
+                  },
+                  {
+                    x: focusImpactRows.map((row) => row.return_pct * 100),
+                    y: focusImpactRows.map((row) => row.symbol),
+                    type: "scatter",
+                    mode: "markers+text",
+                    name: "Day return",
+                    xaxis: "x2",
+                    text: focusImpactRows.map((row) => signedPct(row.return_pct)),
+                    textposition: "middle right",
+                    hovertemplate: "%{y}<br>Day return %{x:.2f}%<extra></extra>",
+                    marker: {
+                      size: 11,
+                      color: "#0f172a",
+                      symbol: "diamond",
                     },
                   },
                 ]}
                 layout={{
                   ...plotBaseLayout,
-                  yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                  xaxis: { gridcolor: "#f1f5f9" },
+                  margin: { l: 82, r: 42, t: 56, b: 40 },
+                  yaxis: {
+                    categoryorder: "array",
+                    categoryarray: focusImpactRows.map((row) => row.symbol),
+                    automargin: true,
+                    gridcolor: "#f1f5f9",
+                  },
+                  xaxis: {
+                    title: { text: "Contribution to portfolio return" },
+                    ticksuffix: "%",
+                    gridcolor: "#e5e7eb",
+                    zerolinecolor: "#cbd5e1",
+                  },
+                  xaxis2: {
+                    title: { text: "Stock day return" },
+                    overlaying: "x",
+                    side: "top",
+                    ticksuffix: "%",
+                    showgrid: false,
+                    zeroline: false,
+                  },
+                  legend: { orientation: "h", x: 0, y: 1.18 },
                 }}
                 config={{ responsive: true, displaylogo: false }}
               />
