@@ -85,6 +85,7 @@ export async function fetchPortfolioSummary(account: string): Promise<PortfolioS
 
 export async function fetchFocusToday(params: {
   account: string;
+  date?: string;
   benchmarkSymbol?: string;
   baseCurrency?: string;
   includeSymbols?: string[];
@@ -92,6 +93,7 @@ export async function fetchFocusToday(params: {
 }): Promise<FocusTodayResponse> {
   const query = new URLSearchParams();
   query.append("account", params.account);
+  if (params.date) query.append("date", params.date);
   if (params.benchmarkSymbol) query.append("benchmark_symbol", params.benchmarkSymbol);
   if (params.baseCurrency) query.append("base_currency", params.baseCurrency);
   params.includeSymbols?.forEach((s) => query.append("include_symbols", s));

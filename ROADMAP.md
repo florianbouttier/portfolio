@@ -13,12 +13,6 @@ Updated: 2026-03-10
 
 ## Today Focus
 
-- Make the baseline explicit in the UI.
-  - Default reference should remain the previous US cash close, not midnight.
-  - Add a short explanation in-product for why this is the right daily comparison anchor for US equities.
-- Add a historical session mode.
-  - Allow replaying `Today Focus` for any chosen trading day, not only the current day.
-  - Keep the same decomposition: local move first, then FX translation, then EUR total.
 - Improve timeline clarity.
   - Keep pre-market, cash open, and cash close markers.
   - Add clearer timezone wording so Paris and New York are unambiguous.

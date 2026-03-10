@@ -235,6 +235,21 @@ select {
   margin-bottom: 18px;
 }
 
+.focus-head-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.focus-date-field {
+  min-width: 210px;
+}
+
+.focus-date-field input {
+  min-width: 210px;
+}
+
 .focus-impact-note {
   display: flex;
   flex-wrap: wrap;

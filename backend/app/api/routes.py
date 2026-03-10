@@ -103,6 +103,7 @@ def get_portfolio_summary(
 @router.get("/focus/today", response_model=FocusTodayResponse)
 def get_focus_today(
     account: str = Query(default="CTO"),
+    date_value: date | None = Query(default=None, alias="date"),
     benchmark_symbol: str = Query(default="SPY"),
     base_currency: str = Query(default="EUR"),
     include_symbols: Annotated[list[str] | None, Query()] = None,
@@ -112,6 +113,7 @@ def get_focus_today(
         account=account.upper(),
         benchmark_symbol=benchmark_symbol,
         base_currency=base_currency,
+        focus_date=date_value,
         include_symbols=include_symbols,
         exclude_symbols=exclude_symbols,
     )

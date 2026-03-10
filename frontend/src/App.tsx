@@ -221,6 +221,7 @@ export default function App() {
   const [account, setAccount] = useState("CTO");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  const [focusDate, setFocusDate] = useState(formatDateInput(new Date()));
   const [benchmarkEnabled, setBenchmarkEnabled] = useState(true);
   const [benchmarkSymbol, setBenchmarkSymbol] = useState("SPY");
   const [includeSymbolsRaw, setIncludeSymbolsRaw] = useState("");
@@ -351,6 +352,7 @@ export default function App() {
           }),
           fetchFocusToday({
             account,
+            date: focusDate,
             benchmarkSymbol,
             baseCurrency: "EUR",
             includeSymbols,
@@ -411,7 +413,7 @@ export default function App() {
     return () => {
       canceled = true;
     };
-  }, [account, start, end, benchmarkEnabled, benchmarkSymbol, includeSymbols, excludeSymbols]);
+  }, [account, start, end, focusDate, benchmarkEnabled, benchmarkSymbol, includeSymbols, excludeSymbols]);
 
   const cumulativePortfolio = useMemo(
     () => buildCompoundedSeries(series?.rows ?? []),
@@ -445,6 +447,9 @@ export default function App() {
   const focusCurrencyRows = focusToday?.currency_rows ?? [];
   const focusSeries = focusToday?.series ?? [];
   const focusMarkers = focusToday?.trade_markers ?? [];
+  const todayInput = formatDateInput(new Date());
+  const focusSelectedDate = focusToday?.focus_date ?? focusDate;
+  const focusReplayMode = focusSelectedDate < todayInput;
   const focusImpactRows = useMemo(
     () => [...focusRows].sort((a, b) => Math.abs(b.contribution_pct) - Math.abs(a.contribution_pct)),
     [focusRows]
@@ -635,15 +640,23 @@ export default function App() {
           <div className="panel-head">
             <div>
               <span className="panel-kicker">Today focus</span>
-              <h2>Previous close to latest quoted price</h2>
+              <h2>Paris midnight to latest quoted price</h2>
             </div>
-            <div className="panel-badge">
-              {focusToday?.session ?? "regular"} · {formatParisDateTime(focusToday?.as_of)}
+            <div className="focus-head-actions">
+              <label className="field focus-date-field">
+                <span>Focus date</span>
+                <input type="date" value={focusDate} max={todayInput} onChange={(e) => setFocusDate(e.target.value)} />
+              </label>
+              <div className="panel-badge">
+                {focusReplayMode ? "replay" : (focusToday?.session ?? "regular")} · {formatParisDateTime(focusToday?.as_of)}
+              </div>
             </div>
           </div>
 
           <div className="focus-timeline-meta">
+            <span className="status-pill">Reference {focusSelectedDate} 00:00 Paris</span>
             <span className="status-pill">Paris snapshot {formatParisDateTime(focusToday?.as_of)}</span>
+            <span className="status-pill">Stocks use the last known quote at or before midnight, FX uses midnight bars when available</span>
             <span className="status-pill">US pre-market {formatNyTime(focusToday?.premarket_open)} NY · {formatParisTime(focusToday?.premarket_open)} Paris</span>
             <span className="status-pill">US cash open {formatNyTime(focusToday?.market_open)} NY · {formatParisTime(focusToday?.market_open)} Paris</span>
             <span className="status-pill">US cash close {formatNyTime(focusToday?.market_close)} NY · {formatParisTime(focusToday?.market_close)} Paris</span>
@@ -678,7 +691,7 @@ export default function App() {
             <article className="focus-card">
               <span className="metric-label">Reference base</span>
               <strong>{money(focusToday?.previous_value ?? 0, "EUR")}</strong>
-              <small>yesterday close invested book</small>
+              <small>invested book at Paris midnight</small>
             </article>
             <article className={`focus-card ${deltaClass(focusTopMover?.contribution_pct ?? 0)}`}>
               <span className="metric-label">Top driver</span>
@@ -819,8 +832,8 @@ export default function App() {
                   <th>Symbol</th>
                   <th>Ccy</th>
                   <th>Quantity</th>
-                  <th>Prev close</th>
-                  <th>Current</th>
+                  <th>Midnight ref</th>
+                  <th>Latest</th>
                   <th>Local return</th>
                   <th>FX move</th>
                   <th>P&amp;L</th>
@@ -862,7 +875,7 @@ export default function App() {
               <thead>
                 <tr>
                   <th>Currency</th>
-                  <th>Prev book</th>
+                  <th>Midnight book</th>
                   <th>Local return</th>
                   <th>FX move</th>
                   <th>EUR return</th>

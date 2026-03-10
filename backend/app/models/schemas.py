@@ -316,6 +316,9 @@ class FocusTodayResponse(BaseModel):
     account: Account
     benchmark: str
     base_currency: str
+    focus_date: date
+    baseline_mode: str
+    baseline_at: str
     session: str
     as_of: str
     premarket_open: str | None = None

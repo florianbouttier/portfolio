@@ -76,7 +76,7 @@ def test_live_portfolio_value_uses_fx(monkeypatch: pytest.MonkeyPatch, isolated_
     assert total == pytest.approx(expected, rel=1e-9)
 
 
-def test_portfolio_focus_today_uses_previous_close_and_live_quote(
+def test_portfolio_focus_today_uses_midnight_reference_and_live_quote(
     monkeypatch: pytest.MonkeyPatch,
     isolated_transactions: None,
 ) -> None:
@@ -95,7 +95,8 @@ def test_portfolio_focus_today_uses_previous_close_and_live_quote(
     positions.write_parquet(settings.positions_parquet)
     positions.write_parquet(settings.positions_current_parquet)
 
-    def fake_chart_payloads(_symbols: list[str]) -> tuple[pl.DataFrame, dict[str, dict[str, object]]]:
+    def fake_chart_payloads(_symbols: list[str], start: datetime, end: datetime) -> tuple[pl.DataFrame, dict[str, dict[str, object]]]:
+        assert start < end
         ts = datetime(2026, 1, 3, 15, 0, tzinfo=timezone.utc)
         bars = pl.DataFrame(
             {
@@ -119,9 +120,17 @@ def test_portfolio_focus_today_uses_previous_close_and_live_quote(
     monkeypatch.setattr("app.services.live_valuation._fetch_intraday_chart_payloads", fake_chart_payloads)
     monkeypatch.setattr("app.services.live_valuation._fetch_last_prices", lambda _symbols: {})
 
-    payload = portfolio_focus_today(account="CTO", benchmark_symbol="SPY", base_currency="EUR")
+    payload = portfolio_focus_today(
+        account="CTO",
+        benchmark_symbol="SPY",
+        base_currency="EUR",
+        focus_date=date(2026, 1, 3),
+    )
 
-    assert payload["session"] == "regular"
+    assert payload["focus_date"] == date(2026, 1, 3)
+    assert payload["baseline_mode"] == "paris_midnight"
+    assert payload["baseline_at"] == "2026-01-02T23:00:00+00:00"
+    assert payload["session"] == "closed"
     assert payload["portfolio_return"] == pytest.approx((1070.0 / 900.0) - 1.0)
     assert payload["benchmark_return"] == pytest.approx(((525.0 * 1.0) / (500.0 * 0.9)) - 1.0)
     assert payload["rows"][0]["symbol"] == "AAPL"
@@ -131,6 +140,67 @@ def test_portfolio_focus_today_uses_previous_close_and_live_quote(
     assert payload["rows"][0]["fx_pnl"] == pytest.approx(88.0)
     assert payload["currency_rows"][0]["currency"] == "USD"
     assert payload["currency_rows"][0]["pnl"] == pytest.approx(170.0)
+
+
+def test_portfolio_focus_today_historical_replay_uses_selected_day_prices(
+    monkeypatch: pytest.MonkeyPatch,
+    isolated_transactions: None,
+) -> None:
+    positions = pl.DataFrame(
+        {
+            "date": [date(2026, 1, 3)],
+            "account": ["CTO"],
+            "account_id": ["U1"],
+            "symbol": ["AAPL"],
+            "quantity": [8.0],
+            "mark_price": [120.0],
+            "market_value": [960.0],
+            "currency": ["USD"],
+        }
+    )
+    positions.write_parquet(settings.positions_parquet)
+    positions.write_parquet(settings.positions_current_parquet)
+
+    midnight_ts = datetime(2026, 1, 2, 23, 0, tzinfo=timezone.utc)
+    close_ts = datetime(2026, 1, 3, 21, 0, tzinfo=timezone.utc)
+
+    def fake_chart_payloads(_symbols: list[str], start: datetime, end: datetime) -> tuple[pl.DataFrame, dict[str, dict[str, object]]]:
+        assert start == midnight_ts
+        assert end == datetime(2026, 1, 3, 23, 0, tzinfo=timezone.utc)
+        bars = pl.DataFrame(
+            {
+                "timestamp": [midnight_ts, close_ts, midnight_ts, close_ts, midnight_ts, close_ts],
+                "symbol": ["AAPL", "AAPL", "SPY", "SPY", "USDEUR=X", "USDEUR=X"],
+                "close": [100.0, 110.0, 500.0, 510.0, 0.95, 0.96],
+            }
+        ).with_columns(
+            pl.col("timestamp").cast(pl.Datetime(time_unit="us", time_zone="UTC")),
+            pl.col("symbol").cast(pl.Utf8),
+            pl.col("close").cast(pl.Float64),
+        )
+        meta = {
+            "AAPL": {"currency": "USD", "previousClose": 99.0, "regularMarketPrice": 999.0, "regularMarketTime": 1760000000},
+            "SPY": {"currency": "USD", "previousClose": 490.0, "regularMarketPrice": 999.0, "regularMarketTime": 1760000000},
+            "USDEUR=X": {"currency": "EUR", "previousClose": 0.94, "regularMarketPrice": 1.2, "regularMarketTime": 1760000000},
+        }
+        return bars, meta
+
+    monkeypatch.setattr("app.services.live_valuation._fetch_intraday_chart_payloads", fake_chart_payloads)
+    monkeypatch.setattr("app.services.live_valuation._fetch_last_prices", lambda _symbols: {})
+
+    payload = portfolio_focus_today(
+        account="CTO",
+        benchmark_symbol="SPY",
+        base_currency="EUR",
+        focus_date=date(2026, 1, 3),
+    )
+
+    assert payload["session"] == "closed"
+    assert payload["rows"][0]["previous_close"] == pytest.approx(100.0)
+    assert payload["rows"][0]["current_price"] == pytest.approx(110.0)
+    assert payload["rows"][0]["previous_fx"] == pytest.approx(0.95)
+    assert payload["rows"][0]["current_fx"] == pytest.approx(0.96)
+    assert payload["portfolio_return"] == pytest.approx(((8 * 110 * 0.96) / (8 * 100 * 0.95)) - 1.0)
 
 
 def test_decompose_local_then_fx_is_exact() -> None:

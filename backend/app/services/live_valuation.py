@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 import csv
 import io
 import json
@@ -9,11 +9,12 @@ from pathlib import Path
 from urllib.parse import quote_plus
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
+from zoneinfo import ZoneInfo
 
 import polars as pl
 
 from app.core.config import settings
-from app.services.portfolio_data import read_current_positions, read_transaction_ledger
+from app.services.portfolio_data import read_current_positions, read_positions_history, read_transaction_ledger
 
 try:
     import yfinance as yf
@@ -24,7 +25,8 @@ YAHOO_QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote?symbols={sy
 YAHOO_QUOTE_URL_FALLBACK = "https://query2.finance.yahoo.com/v7/finance/quote?symbols={symbols}"
 STOOQ_URL = "https://stooq.com/q/l/?s={symbols}&f=sd2t2ohlcv&h&e=csv"
 FRANKFURTER_URL = "https://api.frankfurter.app/latest?from={base}&to={quote}"
-YAHOO_INTRADAY_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1d&interval=1m&includePrePost=true"
+YAHOO_INTRADAY_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?period1={period1}&period2={period2}&interval={interval}&includePrePost=true"
+PARIS_TZ = ZoneInfo("Europe/Paris")
 
 
 @dataclass
@@ -154,8 +156,18 @@ def _fetch_quote_payload_http(symbols: list[str]) -> dict[str, dict[str, object]
     return quotes
 
 
-def _fetch_intraday_chart_http(symbol: str) -> pl.DataFrame:
-    frame, _ = _fetch_intraday_chart_bundle_http(symbol)
+def _focus_window(target_date: date | None) -> tuple[date, datetime, datetime, datetime]:
+    now = datetime.now(timezone.utc)
+    paris_now = now.astimezone(PARIS_TZ)
+    focus_date = min(target_date or paris_now.date(), paris_now.date())
+    window_start = datetime.combine(focus_date, time.min, tzinfo=PARIS_TZ).astimezone(timezone.utc)
+    window_end = datetime.combine(focus_date + timedelta(days=1), time.min, tzinfo=PARIS_TZ).astimezone(timezone.utc)
+    display_end = min(window_end, now) if focus_date == paris_now.date() else window_end
+    return focus_date, window_start, display_end, now
+
+
+def _fetch_intraday_chart_http(symbol: str, start: datetime, end: datetime) -> pl.DataFrame:
+    frame, _ = _fetch_intraday_chart_bundle_http(symbol, start, end)
     return frame
 
 
@@ -163,49 +175,58 @@ def _empty_intraday_chart() -> pl.DataFrame:
     return pl.DataFrame({"timestamp": [], "symbol": [], "close": []})
 
 
-def _fetch_intraday_chart_bundle_http(symbol: str) -> tuple[pl.DataFrame, dict[str, object]]:
-    url = YAHOO_INTRADAY_URL.format(symbol=quote_plus(symbol))
-    req = Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json,text/plain,*/*"})
-    try:
-        with urlopen(req, timeout=6) as response:  # nosec B310
-            payload = json.loads(response.read().decode("utf-8"))
-    except Exception:  # noqa: BLE001
-        return _empty_intraday_chart(), {}
-
-    result = payload.get("chart", {}).get("result", [])
-    if not result:
-        return _empty_intraday_chart(), {}
-
-    timestamps = result[0].get("timestamp", []) or []
-    quotes = ((result[0].get("indicators") or {}).get("quote") or [{}])[0]
-    closes = quotes.get("close", []) or []
-    meta = dict(result[0].get("meta") or {})
-    rows: list[dict[str, object]] = []
-    for ts, close in zip(timestamps, closes, strict=False):
-        if close is None:
-            continue
-        rows.append(
-            {
-                "timestamp": datetime.fromtimestamp(int(ts), tz=timezone.utc),
-                "symbol": symbol.upper(),
-                "close": float(close),
-            }
+def _fetch_intraday_chart_bundle_http(symbol: str, start: datetime, end: datetime) -> tuple[pl.DataFrame, dict[str, object]]:
+    intervals = ["1m", "5m", "15m", "60m"]
+    for interval in intervals:
+        url = YAHOO_INTRADAY_URL.format(
+            symbol=quote_plus(symbol),
+            period1=int(start.timestamp()),
+            period2=int(end.timestamp()),
+            interval=interval,
         )
-    if not rows:
-        return _empty_intraday_chart(), meta
-    frame = pl.from_dicts(rows).with_columns(
-        pl.col("timestamp").cast(pl.Datetime(time_unit="us", time_zone="UTC")),
-        pl.col("symbol").cast(pl.Utf8),
-        pl.col("close").cast(pl.Float64),
-    )
-    return frame, meta
+        req = Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json,text/plain,*/*"})
+        try:
+            with urlopen(req, timeout=6) as response:  # nosec B310
+                payload = json.loads(response.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+
+        result = payload.get("chart", {}).get("result", [])
+        if not result:
+            continue
+
+        timestamps = result[0].get("timestamp", []) or []
+        quotes = ((result[0].get("indicators") or {}).get("quote") or [{}])[0]
+        closes = quotes.get("close", []) or []
+        meta = dict(result[0].get("meta") or {})
+        rows: list[dict[str, object]] = []
+        for ts, close in zip(timestamps, closes, strict=False):
+            if close is None:
+                continue
+            rows.append(
+                {
+                    "timestamp": datetime.fromtimestamp(int(ts), tz=timezone.utc),
+                    "symbol": symbol.upper(),
+                    "close": float(close),
+                }
+            )
+        if not rows:
+            return _empty_intraday_chart(), meta
+        frame = pl.from_dicts(rows).with_columns(
+            pl.col("timestamp").cast(pl.Datetime(time_unit="us", time_zone="UTC")),
+            pl.col("symbol").cast(pl.Utf8),
+            pl.col("close").cast(pl.Float64),
+        )
+        return frame, meta
+
+    return _empty_intraday_chart(), {}
 
 
-def _fetch_intraday_chart_payloads(symbols: list[str]) -> tuple[pl.DataFrame, dict[str, dict[str, object]]]:
+def _fetch_intraday_chart_payloads(symbols: list[str], start: datetime, end: datetime) -> tuple[pl.DataFrame, dict[str, dict[str, object]]]:
     frames: list[pl.DataFrame] = []
     meta_by_symbol: dict[str, dict[str, object]] = {}
     for symbol in symbols:
-        frame, meta = _fetch_intraday_chart_bundle_http(symbol)
+        frame, meta = _fetch_intraday_chart_bundle_http(symbol, start, end)
         if not frame.is_empty():
             frames.append(frame)
         if meta:
@@ -515,8 +536,33 @@ def _parse_trade_markers_from_latest_flex(account: str) -> pl.DataFrame:
         pl.col("currency").cast(pl.Utf8),
         pl.col("fees").cast(pl.Float64),
     )
-    latest_date = frame.select(pl.col("timestamp").dt.date().max()).item()
-    return frame.filter(pl.col("timestamp").dt.date() == pl.lit(latest_date)).sort("timestamp")
+    return frame.sort("timestamp")
+
+
+def _price_snapshots_by_symbol(bars: pl.DataFrame) -> dict[str, list[tuple[datetime, float]]]:
+    snapshots: dict[str, list[tuple[datetime, float]]] = {}
+    if bars.is_empty():
+        return snapshots
+    for row in bars.sort(["symbol", "timestamp"]).iter_rows(named=True):
+        symbol = str(row["symbol"]).upper()
+        snapshots.setdefault(symbol, []).append((row["timestamp"], float(row["close"])))
+    return snapshots
+
+
+def _close_at_or_before(
+    snapshots: dict[str, list[tuple[datetime, float]]],
+    symbol: str,
+    timestamp: datetime,
+    fallback: float,
+) -> tuple[float, datetime | None]:
+    value = fallback
+    latest_ts: datetime | None = None
+    for row_ts, row_close in snapshots.get(symbol.upper(), []):
+        if row_ts > timestamp:
+            break
+        value = row_close
+        latest_ts = row_ts
+    return value, latest_ts
 
 
 def _build_intraday_focus_series(
@@ -526,6 +572,9 @@ def _build_intraday_focus_series(
     chart_meta: dict[str, dict[str, object]],
     benchmark_symbol: str,
     base_currency: str,
+    focus_date: date,
+    window_start: datetime,
+    window_end: datetime,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     if holdings.is_empty() or bars.is_empty():
         return [], []
@@ -533,25 +582,45 @@ def _build_intraday_focus_series(
     symbols = holdings.get_column("symbol").to_list()
     currencies = {str(row["currency"] or "USD").upper() for row in holdings.iter_rows(named=True)}
     fx_symbols = [f"{currency}{base_currency.upper()}=X" for currency in currencies if currency != base_currency.upper()]
-    trading_date = bars.select(pl.col("timestamp").dt.date().max()).item()
-    bars = bars.filter(pl.col("timestamp").dt.date() == pl.lit(trading_date))
+    bars = bars.filter((pl.col("timestamp") >= pl.lit(window_start)) & (pl.col("timestamp") <= pl.lit(window_end)))
     if bars.is_empty():
         return [], []
 
-    timestamps = bars.select("timestamp").unique().sort("timestamp")
+    timestamps = (
+        pl.concat(
+            [
+                pl.DataFrame({"timestamp": [window_start]}).with_columns(
+                    pl.col("timestamp").cast(pl.Datetime(time_unit="us", time_zone="UTC"))
+                ),
+                bars.select("timestamp").unique(),
+            ],
+            how="vertical_relaxed",
+        )
+        .unique()
+        .sort("timestamp")
+    )
     symbol_frame = pl.DataFrame({"symbol": symbols})
     benchmark = benchmark_symbol.upper()
+    snapshots = _price_snapshots_by_symbol(bars)
 
     fx_prev_map = {base_currency.upper(): 1.0}
     for currency in currencies:
         currency = currency.upper()
         if currency == base_currency.upper():
             continue
-        fx_meta = chart_meta.get(f"{currency}{base_currency.upper()}=X", {})
-        fx_prev_map[currency] = _previous_close_from_meta(fx_meta, 1.0)
+        fx_symbol = f"{currency}{base_currency.upper()}=X"
+        fx_meta = chart_meta.get(fx_symbol, {})
+        fx_prev_map[currency] = _close_at_or_before(
+            snapshots=snapshots,
+            symbol=fx_symbol,
+            timestamp=window_start,
+            fallback=_previous_close_from_meta(fx_meta, 1.0),
+        )[0]
 
     trade_markers = _parse_trade_markers_from_latest_flex(account)
-    trade_markers = trade_markers.filter(pl.col("timestamp").dt.date() == pl.lit(trading_date))
+    trade_markers = trade_markers.filter(
+        (pl.col("timestamp") >= pl.lit(window_start)) & (pl.col("timestamp") <= pl.lit(window_end))
+    )
     if not trade_markers.is_empty():
         trade_markers = trade_markers.filter(pl.col("symbol").is_in(symbols))
 
@@ -588,7 +657,12 @@ def _build_intraday_focus_series(
                 pl.col("symbol").replace_strict(
                     {
                         symbol: (
-                            _previous_close_from_meta(chart_meta.get(symbol, {}))
+                            _close_at_or_before(
+                                snapshots=snapshots,
+                                symbol=symbol,
+                                timestamp=window_start,
+                                fallback=_previous_close_from_meta(chart_meta.get(symbol, {})),
+                            )[0]
                             or 0.0
                         )
                         for symbol in symbols
@@ -614,7 +688,12 @@ def _build_intraday_focus_series(
                 pl.col("symbol").replace_strict(
                     {
                         fx_symbol: (
-                            _previous_close_from_meta(chart_meta.get(fx_symbol, {}))
+                            _close_at_or_before(
+                                snapshots=snapshots,
+                                symbol=fx_symbol,
+                                timestamp=window_start,
+                                fallback=_previous_close_from_meta(chart_meta.get(fx_symbol, {}), 1.0),
+                            )[0]
                             or 1.0
                         )
                         for fx_symbol in fx_symbols
@@ -780,10 +859,15 @@ def _build_intraday_focus_series(
         .collect()
     )
     benchmark_meta = chart_meta.get(benchmark, {})
-    benchmark_prev_close = _previous_close_from_meta(
-        benchmark_meta,
-        benchmark_prices.select(pl.col("benchmark_price").first()).item() or 0.0,
-    )
+    benchmark_prev_close = _close_at_or_before(
+        snapshots=snapshots,
+        symbol=benchmark,
+        timestamp=window_start,
+        fallback=_previous_close_from_meta(
+            benchmark_meta,
+            benchmark_prices.select(pl.col("benchmark_price").first()).item() or 0.0,
+        ),
+    )[0]
     benchmark_currency = str(benchmark_meta.get("currency", "USD")).upper()
     benchmark_prev_fx = fx_prev_map.get(benchmark_currency, 1.0)
     benchmark_prices = benchmark_prices.with_columns(
@@ -832,18 +916,25 @@ def portfolio_focus_today(
     account: str,
     benchmark_symbol: str = "SPY",
     base_currency: str = "EUR",
+    focus_date: date | None = None,
     include_symbols: list[str] | None = None,
     exclude_symbols: list[str] | None = None,
 ) -> dict[str, object]:
-    holdings = current_holdings_from_positions(account=account)
+    target_date, window_start, window_end, now_utc = _focus_window(focus_date)
+    holdings = holdings_for_focus_date(account=account, focus_date=target_date)
     if holdings.is_empty():
-        holdings = current_holdings_from_transactions(account=account)
+        holdings = current_holdings_from_positions(account=account)
+    if holdings.is_empty():
+        holdings = holdings_from_transactions_as_of(account=account, as_of=target_date)
     if holdings.is_empty():
         now = datetime.now(timezone.utc)
         return {
             "account": account.upper(),
             "benchmark": benchmark_symbol.upper(),
             "base_currency": base_currency.upper(),
+            "focus_date": target_date,
+            "baseline_mode": "paris_midnight",
+            "baseline_at": window_start.isoformat(),
             "session": "closed",
             "as_of": now.isoformat(),
             "portfolio_return": 0.0,
@@ -878,6 +969,9 @@ def portfolio_focus_today(
             "account": account.upper(),
             "benchmark": benchmark_symbol.upper(),
             "base_currency": base_currency.upper(),
+            "focus_date": target_date,
+            "baseline_mode": "paris_midnight",
+            "baseline_at": window_start.isoformat(),
             "session": "closed",
             "as_of": now.isoformat(),
             "portfolio_return": 0.0,
@@ -901,10 +995,16 @@ def portfolio_focus_today(
     currencies = {str(row["currency"] or "USD").upper() for row in holdings.iter_rows(named=True)}
     fx_symbols = [f"{currency.upper()}{base_currency.upper()}=X" for currency in currencies if currency.upper() != base_currency.upper()]
     chart_symbols = [*holdings.get_column("symbol").to_list(), benchmark_symbol.upper(), *fx_symbols]
-    intraday_bars, chart_meta = _fetch_intraday_chart_payloads(chart_symbols)
+    intraday_bars, chart_meta = _fetch_intraday_chart_payloads(
+        chart_symbols,
+        start=window_start,
+        end=window_end,
+    )
+    snapshots = _price_snapshots_by_symbol(intraday_bars)
 
     latest_bar_rows = (
         intraday_bars.lazy()
+        .filter((pl.col("timestamp") >= pl.lit(window_start)) & (pl.col("timestamp") <= pl.lit(window_end)))
         .sort(["symbol", "timestamp"])
         .group_by("symbol")
         .agg(
@@ -923,6 +1023,8 @@ def portfolio_focus_today(
     except Exception:  # noqa: BLE001
         fallback_prices = {}
 
+    allow_live_quotes = target_date == now_utc.astimezone(PARIS_TZ).date()
+
     fx_previous: dict[str, float] = {base_currency.upper(): 1.0}
     fx_current: dict[str, float] = {base_currency.upper(): 1.0}
     fx_session = "regular"
@@ -936,11 +1038,29 @@ def portfolio_focus_today(
         meta = chart_meta.get(fx_symbol, {})
         current_price, session, timestamp = _select_quote_price(meta)
         latest_bar = latest_bar_map.get(fx_symbol, {})
+        previous_close, _ = _close_at_or_before(
+            snapshots=snapshots,
+            symbol=fx_symbol,
+            timestamp=window_start,
+            fallback=_previous_close_from_meta(meta, 1.0),
+        )
+        current_price, current_bar_timestamp = _close_at_or_before(
+            snapshots=snapshots,
+            symbol=fx_symbol,
+            timestamp=window_end,
+            fallback=float(latest_bar.get("close") or previous_close or 1.0),
+        )
+        if allow_live_quotes:
+            live_price, _, live_timestamp = _select_quote_price(meta)
+            if live_price > 0 and (live_timestamp is None or live_timestamp >= (current_bar_timestamp or window_start)):
+                current_price = live_price
+                timestamp = live_timestamp
+            else:
+                timestamp = current_bar_timestamp
+        else:
+            timestamp = current_bar_timestamp
         if current_price <= 0:
-            current_price = float(latest_bar.get("close") or fallback_prices.get(fx_symbol, 1.0))
-        if timestamp is None and latest_bar.get("timestamp") is not None:
-            timestamp = latest_bar["timestamp"]
-        previous_close = _previous_close_from_meta(meta, current_price)
+            current_price = float(latest_bar.get("close") or fallback_prices.get(fx_symbol, previous_close or 1.0))
         fx_current[currency] = current_price if current_price > 0 else 1.0
         fx_previous[currency] = previous_close if previous_close > 0 else fx_current[currency]
         fx_session = session
@@ -962,11 +1082,27 @@ def portfolio_focus_today(
         meta = chart_meta.get(symbol, {})
         current_price, session, timestamp = _select_quote_price(meta)
         latest_bar = latest_bar_map.get(symbol, {})
-        if current_price <= 0:
-            current_price = float(latest_bar.get("close") or fallback_prices.get(symbol, 0.0) or row.get("mark_price") or 0.0)
-        if timestamp is None and latest_bar.get("timestamp") is not None:
-            timestamp = latest_bar["timestamp"]
-        previous_close = _previous_close_from_meta(meta, float(row.get("mark_price") or current_price))
+        previous_close, _ = _close_at_or_before(
+            snapshots=snapshots,
+            symbol=symbol,
+            timestamp=window_start,
+            fallback=_previous_close_from_meta(meta, float(row.get("mark_price") or current_price or 0.0)),
+        )
+        current_price, current_bar_timestamp = _close_at_or_before(
+            snapshots=snapshots,
+            symbol=symbol,
+            timestamp=window_end,
+            fallback=float(latest_bar.get("close") or previous_close or fallback_prices.get(symbol, 0.0) or row.get("mark_price") or 0.0),
+        )
+        if allow_live_quotes:
+            live_price, session, live_timestamp = _select_quote_price(meta)
+            if live_price > 0 and (live_timestamp is None or live_timestamp >= (current_bar_timestamp or window_start)):
+                current_price = live_price
+                timestamp = live_timestamp
+            else:
+                timestamp = current_bar_timestamp
+        else:
+            timestamp = current_bar_timestamp
 
         previous_fx = fx_previous.get(currency, 1.0)
         current_fx = fx_current.get(currency, 1.0)
@@ -1042,11 +1178,29 @@ def portfolio_focus_today(
     benchmark_meta = chart_meta.get(benchmark_symbol.upper(), {})
     benchmark_current_price, benchmark_session, benchmark_timestamp = _select_quote_price(benchmark_meta)
     benchmark_bar = latest_bar_map.get(benchmark_symbol.upper(), {})
-    if benchmark_current_price <= 0:
-        benchmark_current_price = float(benchmark_bar.get("close") or fallback_prices.get(benchmark_symbol.upper(), 0.0))
-    if benchmark_timestamp is None and benchmark_bar.get("timestamp") is not None:
-        benchmark_timestamp = benchmark_bar["timestamp"]
-    benchmark_previous_close = _previous_close_from_meta(benchmark_meta, benchmark_current_price)
+    benchmark_previous_close, _ = _close_at_or_before(
+        snapshots=snapshots,
+        symbol=benchmark_symbol.upper(),
+        timestamp=window_start,
+        fallback=_previous_close_from_meta(benchmark_meta, benchmark_current_price),
+    )
+    benchmark_current_price, benchmark_bar_timestamp = _close_at_or_before(
+        snapshots=snapshots,
+        symbol=benchmark_symbol.upper(),
+        timestamp=window_end,
+        fallback=float(benchmark_bar.get("close") or benchmark_previous_close or fallback_prices.get(benchmark_symbol.upper(), 0.0)),
+    )
+    if allow_live_quotes:
+        live_benchmark_price, benchmark_session, live_benchmark_timestamp = _select_quote_price(benchmark_meta)
+        if live_benchmark_price > 0 and (
+            live_benchmark_timestamp is None or live_benchmark_timestamp >= (benchmark_bar_timestamp or window_start)
+        ):
+            benchmark_current_price = live_benchmark_price
+            benchmark_timestamp = live_benchmark_timestamp
+        else:
+            benchmark_timestamp = benchmark_bar_timestamp
+    else:
+        benchmark_timestamp = benchmark_bar_timestamp
     benchmark_currency = str(benchmark_meta.get("currency", "USD")).upper()
     benchmark_prev_fx = fx_previous.get(benchmark_currency, 1.0)
     benchmark_curr_fx = fx_current.get(benchmark_currency, 1.0)
@@ -1072,7 +1226,9 @@ def portfolio_focus_today(
         or ""
     )
 
-    session = benchmark_session if benchmark_session else (session_labels[0] if session_labels else fx_session)
+    session = "closed" if target_date < now_utc.astimezone(PARIS_TZ).date() else (
+        benchmark_session if benchmark_session else (session_labels[0] if session_labels else fx_session)
+    )
     as_of = max(as_of_candidates).isoformat() if as_of_candidates else datetime.now(timezone.utc).isoformat()
 
     rows.sort(key=lambda row: float(row["pnl"]), reverse=True)
@@ -1083,12 +1239,18 @@ def portfolio_focus_today(
         chart_meta=chart_meta,
         benchmark_symbol=benchmark_symbol.upper(),
         base_currency=base_currency.upper(),
+        focus_date=target_date,
+        window_start=window_start,
+        window_end=window_end,
     )
 
     return {
         "account": account.upper(),
         "benchmark": benchmark_symbol.upper(),
         "base_currency": base_currency.upper(),
+        "focus_date": target_date,
+        "baseline_mode": "paris_midnight",
+        "baseline_at": window_start.isoformat(),
         "session": session,
         "as_of": as_of,
         "premarket_open": benchmark_premarket_open.isoformat() if benchmark_premarket_open else None,
@@ -1115,16 +1277,23 @@ def portfolio_focus_today(
 
 
 def current_holdings_from_transactions(account: str | None = None) -> pl.DataFrame:
+    return holdings_from_transactions_as_of(account=account)
+
+
+def holdings_from_transactions_as_of(account: str | None = None, as_of: date | None = None) -> pl.DataFrame:
     tx = read_transaction_ledger(account=account)
     if tx.is_empty():
         return _empty_holdings()
 
     q = tx.lazy().filter((pl.col("symbol") != "") & (pl.col("quantity_delta") != 0))
+    if as_of is not None:
+        q = q.filter(pl.col("date") <= pl.lit(as_of))
 
     qty = q.group_by(["account", "symbol"]).agg(pl.sum("quantity_delta").alias("quantity"))
 
     currency = (
         tx.lazy()
+        .filter(pl.col("date") <= pl.lit(as_of) if as_of is not None else pl.lit(True))
         .filter(pl.col("symbol") != "")
         .sort(["symbol", "date"])
         .group_by(["account", "symbol"])
@@ -1142,6 +1311,48 @@ def current_holdings_from_transactions(account: str | None = None) -> pl.DataFra
         .collect()
     )
     return _ensure_holdings_schema(holdings)
+
+
+def holdings_for_focus_date(account: str, focus_date: date) -> pl.DataFrame:
+    history = read_positions_history(account=account)
+    snapshot_date = None
+    if not history.is_empty():
+        eligible_history = history.filter(pl.col("date") <= pl.lit(focus_date))
+        if not eligible_history.is_empty():
+            snapshot_date = eligible_history.select(pl.col("date").max()).item()
+
+    tx_holdings = holdings_from_transactions_as_of(account=account, as_of=focus_date)
+    if not tx_holdings.is_empty():
+        if snapshot_date is not None:
+            snapshot = (
+                history.lazy()
+                .filter(pl.col("date") == pl.lit(snapshot_date))
+                .select(["symbol", "currency", "mark_price", "market_value"])
+                .collect()
+            )
+            tx_holdings = (
+                tx_holdings.lazy()
+                .join(snapshot.lazy(), on="symbol", how="left", suffix="_snapshot")
+                .with_columns(
+                    pl.coalesce([pl.col("currency"), pl.col("currency_snapshot"), pl.lit("USD")]).alias("currency"),
+                    pl.coalesce([pl.col("mark_price_snapshot"), pl.col("mark_price")]).alias("mark_price"),
+                    pl.coalesce([pl.col("market_value_snapshot"), pl.col("market_value")]).alias("market_value"),
+                )
+                .select(["account", "symbol", "quantity", "currency", "mark_price", "market_value"])
+                .collect()
+            )
+        return _ensure_holdings_schema(tx_holdings)
+
+    if snapshot_date is None:
+        return _empty_holdings()
+
+    snapshot_holdings = (
+        history.lazy()
+        .filter((pl.col("date") == pl.lit(snapshot_date)) & (pl.col("quantity") > 0))
+        .select(["account", "symbol", "quantity", "currency", "mark_price", "market_value"])
+        .collect()
+    )
+    return _ensure_holdings_schema(snapshot_holdings)
 
 
 def current_holdings_from_positions(account: str | None = None) -> pl.DataFrame:

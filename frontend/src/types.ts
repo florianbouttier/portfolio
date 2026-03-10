@@ -256,6 +256,9 @@ export interface FocusTodayResponse {
   account: Account;
   benchmark: string;
   base_currency: string;
+  focus_date: string;
+  baseline_mode: string;
+  baseline_at: string;
   session: string;
   as_of: string;
   premarket_open: string | null;
