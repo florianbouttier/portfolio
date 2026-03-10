@@ -15,7 +15,9 @@ include .env
 export
 endif
 
-.PHONY: setup backend-install frontend-install ingest test run stop backend frontend allocate ibkr-sync ibkr-live
+.PHONY: install setup backend-install frontend-install ingest test run stop backend frontend allocate ibkr-sync ibkr-live expose install-cloudflared
+
+install: setup
 
 setup: backend-install frontend-install ingest
 
@@ -37,7 +39,7 @@ backend:
 	cd backend && ../$(PYBIN) -m uvicorn app.main:app --reload --host $(BACKEND_HOST) --port $(BACKEND_PORT)
 
 frontend:
-	cd frontend && PATH="$(NODE_BIN_DIR):$$PATH" VITE_API_URL=$(API_ORIGIN) $(NPM) run dev -- --host $(FRONTEND_HOST) --port $(FRONTEND_PORT)
+	cd frontend && PATH="$(NODE_BIN_DIR):$$PATH" VITE_DEV_BACKEND_URL=http://127.0.0.1:$(BACKEND_PORT) $(NPM) run dev -- --host $(FRONTEND_HOST) --port $(FRONTEND_PORT)
 
 stop:
 	@ps -axo pid=,command= | awk '/uvicorn/ && /app.main:app/ && /$(BACKEND_PORT)/ && !/awk/ {print $$1}' | xargs kill -9 2>/dev/null || true
@@ -45,11 +47,13 @@ stop:
 	@sleep 1
 
 run:
-	@$(MAKE) stop; \
-	trap 'kill 0' INT TERM EXIT; \
-	$(MAKE) backend & \
-	$(MAKE) frontend & \
-	wait
+	@./scripts/run_local.sh
+
+install-cloudflared:
+	@./scripts/install_cloudflared_macos.sh
+
+expose:
+	@PATH="$(abspath .tools/cloudflared):$$PATH" FRONTEND_PORT=$(FRONTEND_PORT) ./scripts/expose_quick_tunnel.sh
 
 allocate:
 	cd backend && ../$(VENV)/bin/python scripts/portfolio_allocation.py --amount 1000 --currency EUR --symbols AAPL,MSFT,NVDA

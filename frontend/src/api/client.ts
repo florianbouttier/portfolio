@@ -14,20 +14,19 @@ import type {
   WindowImpactResponse,
 } from "../types";
 
-function inferredApiBase(): string {
+function defaultApiBase(): string {
   if (typeof window === "undefined") {
     return "http://localhost:8001";
   }
 
-  const protocol = window.location.protocol === "https:" ? "https:" : "http:";
-  const hostname = window.location.hostname || "localhost";
-  return `${protocol}//${hostname}:8001`;
+  return "/api";
 }
 
-const API_BASE = import.meta.env.VITE_API_URL ?? inferredApiBase();
+const API_BASE = import.meta.env.VITE_API_URL ?? defaultApiBase();
 const API_BASES = Array.from(
   new Set([
     API_BASE,
+    ...(API_BASE.startsWith("/") ? ["http://localhost:8001", "http://127.0.0.1:8001"] : []),
     ...(API_BASE.includes("localhost") || API_BASE.includes("127.0.0.1") ? ["http://localhost:8001", "http://127.0.0.1:8001"] : []),
   ])
 );
