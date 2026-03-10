@@ -325,6 +325,8 @@ class FocusTodayResponse(BaseModel):
     market_open: str | None = None
     market_close: str | None = None
     market_timezone: str | None = None
+    benchmark_local_return: float
+    benchmark_local_pnl: float
     portfolio_return: float
     benchmark_return: float
     return_gap: float

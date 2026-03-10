@@ -431,6 +431,7 @@ export default function App() {
   const cumulativeReturn = metrics?.twr ?? 0;
   const benchmarkCumulativeReturn = benchmarkMetrics?.twr ?? 0;
   const cumulativeGap = cumulativeReturn - benchmarkCumulativeReturn;
+  const dashboardFxImpact = currencyImpact?.total_fx_impact_return ?? 0;
   const twrGap = (metrics?.twr ?? 0) - (benchmarkMetrics?.twr ?? 0);
   const drawdownGap = (metrics?.max_drawdown ?? 0) - (benchmarkMetrics?.max_drawdown ?? 0);
   const sharpeGap = (metrics?.sharpe ?? 0) - (benchmarkMetrics?.sharpe ?? 0);
@@ -447,6 +448,8 @@ export default function App() {
   const focusCurrencyRows = focusToday?.currency_rows ?? [];
   const focusSeries = focusToday?.series ?? [];
   const focusMarkers = focusToday?.trade_markers ?? [];
+  const focusBenchmarkLocalReturn = focusToday?.benchmark_local_return ?? 0;
+  const focusLocalGap = (focusToday?.local_return ?? 0) - focusBenchmarkLocalReturn;
   const todayInput = formatDateInput(new Date());
   const focusSelectedDate = focusToday?.focus_date ?? focusDate;
   const focusReplayMode = focusSelectedDate < todayInput;
@@ -563,30 +566,30 @@ export default function App() {
             <span className="eyebrow">Portfolio analytics</span>
             <h1>Portfolio vs S&amp;P 500, cash neutralized.</h1>
             <p>
-              Comparaison cumulative du portefeuille contre un SPY miroir, avec apports et retraits neutralises, cash affiche a part, attribution et changements de book sur la periode.
+              Comparaison cumulative locale du portefeuille contre un SPY miroir, avec le FX isole a part dans la decomposition finale et le cash affiche separement sur la periode.
             </p>
           </div>
 
           <div className="hero-board">
             <div className="hero-kpi">
-              <span>Cumulative return</span>
+              <span>Cumulative local return</span>
               <strong>{signedPct(cumulativeReturn)}</strong>
-              <small>{account}, flow-adjusted</small>
+              <small>{account}, flow-adjusted, FX excluded</small>
             </div>
             <div className="hero-kpi">
-              <span>{benchmarkSymbol} return</span>
+              <span>{benchmarkSymbol} local return</span>
               <strong>{signedPct(benchmarkCumulativeReturn)}</strong>
-              <small>same trade timing</small>
+              <small>same trade timing, benchmark local currency</small>
             </div>
             <div className={`hero-kpi ${deltaClass(cumulativeGap)}`}>
-              <span>Return gap</span>
+              <span>Local return gap</span>
               <strong>{signedPct(cumulativeGap)}</strong>
-              <small>portfolio - benchmark</small>
+              <small>portfolio - benchmark, FX excluded</small>
             </div>
-            <div className="hero-kpi">
-              <span>Selected window</span>
-              <strong>{start || "..."}</strong>
-              <small>{end || "..."}</small>
+            <div className={`hero-kpi ${deltaClass(dashboardFxImpact)}`}>
+              <span>FX translation</span>
+              <strong>{signedPct(dashboardFxImpact)}</strong>
+              <small>{signedNum(currencyImpact?.total_fx_pnl_base ?? 0)} EUR on the selected window</small>
             </div>
           </div>
         </header>
@@ -664,24 +667,24 @@ export default function App() {
 
           <div className="focus-strip">
             <article className="focus-card">
-              <span className="metric-label">Portfolio day return</span>
-              <strong className={deltaClass(focusToday?.portfolio_return ?? 0)}>{signedPct(focusToday?.portfolio_return ?? 0)}</strong>
-              <small>{signedNum(focusToday?.portfolio_pnl ?? 0)} EUR</small>
+              <span className="metric-label">Portfolio local return</span>
+              <strong className={deltaClass(focusToday?.local_return ?? 0)}>{signedPct(focusToday?.local_return ?? 0)}</strong>
+              <small>{signedNum(focusToday?.local_pnl ?? 0)} EUR, FX excluded</small>
             </article>
             <article className="focus-card">
-              <span className="metric-label">{benchmarkSymbol} day return</span>
-              <strong className={deltaClass(focusToday?.benchmark_return ?? 0)}>{signedPct(focusToday?.benchmark_return ?? 0)}</strong>
-              <small>{signedNum(focusToday?.benchmark_pnl ?? 0)} EUR</small>
+              <span className="metric-label">{benchmarkSymbol} local return</span>
+              <strong className={deltaClass(focusBenchmarkLocalReturn)}>{signedPct(focusBenchmarkLocalReturn)}</strong>
+              <small>{signedNum(focusToday?.benchmark_local_pnl ?? 0)} EUR, benchmark local move</small>
             </article>
-            <article className={`focus-card ${deltaClass(focusToday?.return_gap ?? 0)}`}>
-              <span className="metric-label">Day gap</span>
-              <strong>{signedPct(focusToday?.return_gap ?? 0)}</strong>
-              <small>portfolio - benchmark</small>
+            <article className={`focus-card ${deltaClass(focusLocalGap)}`}>
+              <span className="metric-label">Local gap</span>
+              <strong>{signedPct(focusLocalGap)}</strong>
+              <small>portfolio - benchmark, FX excluded</small>
             </article>
-            <article className={`focus-card ${deltaClass(focusToday?.local_pnl ?? 0)}`}>
-              <span className="metric-label">Local move</span>
-              <strong>{signedPct(focusToday?.local_return ?? 0)}</strong>
-              <small>{signedNum(focusToday?.local_pnl ?? 0)} EUR before FX</small>
+            <article className={`focus-card ${deltaClass(focusToday?.portfolio_return ?? 0)}`}>
+              <span className="metric-label">EUR total return</span>
+              <strong>{signedPct(focusToday?.portfolio_return ?? 0)}</strong>
+              <small>{signedNum(focusToday?.portfolio_pnl ?? 0)} EUR after FX</small>
             </article>
             <article className={`focus-card ${deltaClass(focusToday?.fx_pnl ?? 0)}`}>
               <span className="metric-label">FX translation</span>
@@ -709,7 +712,7 @@ export default function App() {
             <div className="panel-head">
               <div>
                 <span className="panel-kicker">Intraday</span>
-                <h2>Portfolio vs {benchmarkSymbol} through the session</h2>
+                <h2>Portfolio vs {benchmarkSymbol} in local return through the session</h2>
               </div>
             </div>
             <Plot
@@ -720,7 +723,7 @@ export default function App() {
                   y: focusSeries.map((row) => row.portfolio_return * 100),
                   type: "scatter",
                   mode: "lines",
-                  name: "Portfolio",
+                  name: "Portfolio local",
                   line: { color: "#2563eb", width: 3 },
                 },
                 {
@@ -728,7 +731,7 @@ export default function App() {
                   y: focusSeries.map((row) => row.benchmark_return * 100),
                   type: "scatter",
                   mode: "lines",
-                  name: benchmarkSymbol,
+                  name: `${benchmarkSymbol} local`,
                   line: { color: "#0f766e", width: 2.5 },
                 },
                 {
@@ -744,7 +747,7 @@ export default function App() {
                     line: { color: "#ffffff", width: 1.5 },
                   },
                   text: focusMarkers.map((row) => `${row.action} ${row.symbol} ${num(row.quantity)} @ ${num(row.price)}`),
-                  hovertemplate: "%{text}<br>%{x}<br>Portfolio %{y:.2f}%<extra></extra>",
+                  hovertemplate: "%{text}<br>%{x}<br>Portfolio local %{y:.2f}%<extra></extra>",
                 },
               ]}
               layout={{
@@ -979,13 +982,13 @@ export default function App() {
         </section>
 
         <section className="panel">
-          <div className="panel-head">
-            <div>
-              <span className="panel-kicker">Overview</span>
-              <h2>Cumulative return, cash flows neutralized</h2>
+            <div className="panel-head">
+              <div>
+                <span className="panel-kicker">Overview</span>
+                <h2>Cumulative local return, cash flows neutralized</h2>
+              </div>
+              <div className="panel-badge">{account} vs {benchmarkSymbol} · {start || "..."} to {end || "..."}</div>
             </div>
-            <div className="panel-badge">{account} vs {benchmarkSymbol}</div>
-          </div>
           <Plot
             style={{ width: "100%", height: 420 }}
             data={[

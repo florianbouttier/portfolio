@@ -131,6 +131,8 @@ def test_portfolio_focus_today_uses_midnight_reference_and_live_quote(
     assert payload["baseline_mode"] == "paris_midnight"
     assert payload["baseline_at"] == "2026-01-02T23:00:00+00:00"
     assert payload["session"] == "closed"
+    assert payload["benchmark_local_return"] == pytest.approx((525.0 / 500.0) - 1.0)
+    assert payload["benchmark_local_pnl"] == pytest.approx(45.0)
     assert payload["portfolio_return"] == pytest.approx((1070.0 / 900.0) - 1.0)
     assert payload["benchmark_return"] == pytest.approx(((525.0 * 1.0) / (500.0 * 0.9)) - 1.0)
     assert payload["rows"][0]["symbol"] == "AAPL"
@@ -200,6 +202,7 @@ def test_portfolio_focus_today_historical_replay_uses_selected_day_prices(
     assert payload["rows"][0]["current_price"] == pytest.approx(110.0)
     assert payload["rows"][0]["previous_fx"] == pytest.approx(0.95)
     assert payload["rows"][0]["current_fx"] == pytest.approx(0.96)
+    assert payload["benchmark_local_return"] == pytest.approx((510.0 / 500.0) - 1.0)
     assert payload["portfolio_return"] == pytest.approx(((8 * 110 * 0.96) / (8 * 100 * 0.95)) - 1.0)
 
 

@@ -265,6 +265,8 @@ export interface FocusTodayResponse {
   market_open: string | null;
   market_close: string | null;
   market_timezone: string | null;
+  benchmark_local_return: number;
+  benchmark_local_pnl: number;
   portfolio_return: number;
   benchmark_return: number;
   return_gap: number;

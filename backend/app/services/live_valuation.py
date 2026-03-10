@@ -752,7 +752,10 @@ def _build_intraday_focus_series(
     )
 
     if not fx_symbols:
-        position_value = position_value.with_columns(pl.lit(1.0).alias("fx_rate"))
+        position_value = position_value.with_columns(
+            pl.lit(1.0).alias("fx_rate"),
+            pl.lit(1.0).alias("fx_rate_local"),
+        )
     else:
         position_value = (
             position_value.lazy()
@@ -768,10 +771,24 @@ def _build_intraday_focus_series(
                 how="left",
             )
             .with_columns(pl.col("fx_rate").fill_null(1.0))
+            .with_columns(
+                pl.when(pl.col("currency") == pl.lit(base_currency.upper()))
+                .then(pl.lit(1.0))
+                .otherwise(
+                    pl.col("currency").replace_strict(
+                        {currency: rate for currency, rate in fx_prev_map.items()},
+                        return_dtype=pl.Float64,
+                    )
+                )
+                .alias("fx_rate_local")
+            )
             .collect()
         )
 
-    position_value = position_value.with_columns((pl.col("quantity") * pl.col("price") * pl.col("fx_rate")).alias("value"))
+    position_value = position_value.with_columns(
+        (pl.col("quantity") * pl.col("price") * pl.col("fx_rate")).alias("value"),
+        (pl.col("quantity") * pl.col("price") * pl.col("fx_rate_local")).alias("value_local"),
+    )
 
     trade_flow_minute = (
         trade_markers.lazy()
@@ -800,11 +817,26 @@ def _build_intraday_focus_series(
         .with_columns(
             (pl.col("notional") * pl.col("fx_rate")).alias("trade_flow"),
             (pl.col("fee_flow") * pl.col("fx_rate")).alias("internal_flow"),
+            pl.when(pl.col("currency") == pl.lit(base_currency.upper()))
+            .then(pl.lit(1.0))
+            .otherwise(
+                pl.col("currency").replace_strict(
+                    {currency: rate for currency, rate in fx_prev_map.items()},
+                    return_dtype=pl.Float64,
+                )
+            )
+            .alias("fx_rate_local"),
+        )
+        .with_columns(
+            (pl.col("notional") * pl.col("fx_rate_local")).alias("trade_flow_local"),
+            (pl.col("fee_flow") * pl.col("fx_rate_local")).alias("internal_flow_local"),
         )
         .group_by("timestamp")
         .agg(
             pl.sum("trade_flow").alias("trade_flow"),
             pl.sum("internal_flow").alias("internal_flow"),
+            pl.sum("trade_flow_local").alias("trade_flow_local"),
+            pl.sum("internal_flow_local").alias("internal_flow_local"),
             pl.concat_list("symbol").alias("symbols"),
             pl.concat_list("action").alias("actions"),
         )
@@ -815,6 +847,8 @@ def _build_intraday_focus_series(
                 "timestamp": pl.Datetime(time_unit="us", time_zone="UTC"),
                 "trade_flow": pl.Float64,
                 "internal_flow": pl.Float64,
+                "trade_flow_local": pl.Float64,
+                "internal_flow_local": pl.Float64,
                 "symbols": pl.List(pl.Utf8),
                 "actions": pl.List(pl.Utf8),
             }
@@ -824,26 +858,48 @@ def _build_intraday_focus_series(
     portfolio_series = (
         timestamps.lazy()
         .join(
-            position_value.lazy().group_by("timestamp").agg(pl.sum("value").alias("value")),
+            position_value.lazy().group_by("timestamp").agg(
+                pl.sum("value").alias("value"),
+                pl.sum("value_local").alias("value_local"),
+            ),
             on="timestamp",
             how="left",
         )
         .join(trade_flow_minute.lazy(), on="timestamp", how="left")
         .with_columns(
             pl.col("value").fill_null(0.0),
+            pl.col("value_local").fill_null(0.0),
             pl.col("trade_flow").fill_null(0.0),
             pl.col("internal_flow").fill_null(0.0),
+            pl.col("trade_flow_local").fill_null(0.0),
+            pl.col("internal_flow_local").fill_null(0.0),
         )
-        .with_columns(pl.col("value").shift(1).fill_null(pl.col("value").first()).alias("prev_value"))
+        .with_columns(
+            pl.col("value").shift(1).fill_null(pl.col("value").first()).alias("prev_value"),
+            pl.col("value_local").shift(1).fill_null(pl.col("value_local").first()).alias("prev_value_local"),
+        )
         .with_columns(
             pl.when(pl.col("prev_value") > 0)
             .then((pl.col("value") - pl.col("prev_value") - pl.col("trade_flow") + pl.col("internal_flow")) / pl.col("prev_value"))
             .otherwise(0.0)
-            .alias("step_return")
+            .alias("step_return"),
+            pl.when(pl.col("prev_value_local") > 0)
+            .then(
+                (pl.col("value_local") - pl.col("prev_value_local") - pl.col("trade_flow_local") + pl.col("internal_flow_local"))
+                / pl.col("prev_value_local")
+            )
+            .otherwise(0.0)
+            .alias("step_return_local"),
         )
-        .with_columns((pl.col("step_return") + 1.0).cum_prod().alias("wealth"))
-        .with_columns((pl.col("wealth") - 1.0).alias("portfolio_return"))
-        .select(["timestamp", "value", "portfolio_return"])
+        .with_columns(
+            (pl.col("step_return") + 1.0).cum_prod().alias("wealth"),
+            (pl.col("step_return_local") + 1.0).cum_prod().alias("wealth_local"),
+        )
+        .with_columns(
+            (pl.col("wealth") - 1.0).alias("portfolio_total_return"),
+            (pl.col("wealth_local") - 1.0).alias("portfolio_return"),
+        )
+        .select(["timestamp", "value", "value_local", "portfolio_return", "portfolio_total_return"])
         .collect()
     )
 
@@ -868,11 +924,9 @@ def _build_intraday_focus_series(
             benchmark_prices.select(pl.col("benchmark_price").first()).item() or 0.0,
         ),
     )[0]
-    benchmark_currency = str(benchmark_meta.get("currency", "USD")).upper()
-    benchmark_prev_fx = fx_prev_map.get(benchmark_currency, 1.0)
     benchmark_prices = benchmark_prices.with_columns(
         pl.when(pl.col("benchmark_price") > 0)
-        .then((pl.col("benchmark_price") * pl.lit(fx_prev_map.get(benchmark_currency, 1.0)) / (pl.lit(benchmark_prev_close) * pl.lit(benchmark_prev_fx))) - 1.0)
+        .then((pl.col("benchmark_price") / pl.lit(benchmark_prev_close)) - 1.0)
         .otherwise(0.0)
         .alias("benchmark_return")
     )
@@ -905,7 +959,7 @@ def _build_intraday_focus_series(
             "timestamp": row["timestamp"].isoformat(),
             "portfolio_return": float(row["portfolio_return"]),
             "benchmark_return": float(row["benchmark_return"]),
-            "portfolio_value": float(row["value"]),
+            "portfolio_value": float(row["value_local"]),
         }
         for row in merged.to_dicts()
     ]
@@ -937,6 +991,8 @@ def portfolio_focus_today(
             "baseline_at": window_start.isoformat(),
             "session": "closed",
             "as_of": now.isoformat(),
+            "benchmark_local_return": 0.0,
+            "benchmark_local_pnl": 0.0,
             "portfolio_return": 0.0,
             "benchmark_return": 0.0,
             "return_gap": 0.0,
@@ -974,6 +1030,8 @@ def portfolio_focus_today(
             "baseline_at": window_start.isoformat(),
             "session": "closed",
             "as_of": now.isoformat(),
+            "benchmark_local_return": 0.0,
+            "benchmark_local_pnl": 0.0,
             "portfolio_return": 0.0,
             "benchmark_return": 0.0,
             "return_gap": 0.0,
@@ -1204,12 +1262,18 @@ def portfolio_focus_today(
     benchmark_currency = str(benchmark_meta.get("currency", "USD")).upper()
     benchmark_prev_fx = fx_previous.get(benchmark_currency, 1.0)
     benchmark_curr_fx = fx_current.get(benchmark_currency, 1.0)
+    benchmark_local_return = (
+        (benchmark_current_price / benchmark_previous_close) - 1.0
+        if benchmark_previous_close > 0
+        else 0.0
+    )
     benchmark_return = (
         ((benchmark_current_price * benchmark_curr_fx) / (benchmark_previous_close * benchmark_prev_fx)) - 1.0
         if benchmark_previous_close > 0
         else 0.0
     )
     benchmark_current_value = previous_total * (1.0 + benchmark_return)
+    benchmark_local_pnl = previous_total * benchmark_local_return
     benchmark_pnl = benchmark_current_value - previous_total
 
     if benchmark_timestamp is not None:
@@ -1257,6 +1321,8 @@ def portfolio_focus_today(
         "market_open": benchmark_market_open.isoformat() if benchmark_market_open else None,
         "market_close": benchmark_market_close.isoformat() if benchmark_market_close else None,
         "market_timezone": benchmark_timezone,
+        "benchmark_local_return": benchmark_local_return,
+        "benchmark_local_pnl": benchmark_local_pnl,
         "portfolio_return": portfolio_return,
         "benchmark_return": benchmark_return,
         "return_gap": portfolio_return - benchmark_return,
