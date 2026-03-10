@@ -4,7 +4,6 @@ import Plot from "react-plotly.js";
 import {
   fetchCurrencyImpact,
   fetchPortfolioActivity,
-  fetchAttribution,
   fetchBenchmarkSeries,
   fetchFocusToday,
   fetchHoldings,
@@ -17,7 +16,6 @@ import {
   fetchWindowImpact,
 } from "./api/client";
 import type {
-  AttributionResponse,
   BenchmarkSeriesResponse,
   CurrencyImpactResponse,
   FocusTodayResponse,
@@ -130,23 +128,6 @@ function asInputSymbols(raw: string): string[] {
     .filter(Boolean);
 }
 
-function buildMonthlyHeatmap(monthly: MetricsResponse["monthly_returns"]): {
-  x: string[];
-  y: string[];
-  z: number[][];
-} {
-  const years = [...new Set(monthly.map((m) => m.year))].sort((a, b) => a - b);
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const matrix = years.map((year) =>
-    months.map((_, idx) => {
-      const found = monthly.find((m) => m.year === year && m.month === idx + 1);
-      return found ? found.return * 100 : null;
-    })
-  );
-
-  return { x: months, y: years.map(String), z: matrix };
-}
-
 function buildCompoundedSeries(rows: Array<{ date: string; daily_return: number }>): Array<{ date: string; cumulative: number }> {
   let wealth = 1;
   return rows.map((row) => {
@@ -255,7 +236,6 @@ export default function App() {
   const [currencyImpact, setCurrencyImpact] = useState<CurrencyImpactResponse | null>(null);
   const [windowImpact, setWindowImpact] = useState<WindowImpactResponse | null>(null);
   const [holdings, setHoldings] = useState<HoldingsResponse | null>(null);
-  const [attribution, setAttribution] = useState<AttributionResponse | null>(null);
   const [changes, setChanges] = useState<PortfolioChangesResponse | null>(null);
   const [composition, setComposition] = useState<PortfolioCompositionResponse | null>(null);
   const [activity, setActivity] = useState<PortfolioActivityResponse | null>(null);
@@ -315,7 +295,7 @@ export default function App() {
         setLoading(true);
         setError(null);
 
-        const [portfolioSeries, portfolioMetrics, portfolioCurrencyImpact, portfolioWindowImpact, currentHoldings, portfolioAttribution, portfolioChanges, portfolioComposition, portfolioActivity, todayFocus] = await Promise.all([
+        const [portfolioSeries, portfolioMetrics, portfolioCurrencyImpact, portfolioWindowImpact, currentHoldings, portfolioChanges, portfolioComposition, portfolioActivity, todayFocus] = await Promise.all([
           fetchPortfolioSeries({
             account,
             start,
@@ -348,13 +328,6 @@ export default function App() {
             excludeSymbols,
           }),
           fetchHoldings({ account, date: end }),
-          fetchAttribution({
-            account,
-            start,
-            end,
-            includeSymbols,
-            excludeSymbols,
-          }),
           fetchPortfolioChanges({
             account,
             start,
@@ -417,7 +390,6 @@ export default function App() {
         setCurrencyImpact(portfolioCurrencyImpact);
         setWindowImpact(portfolioWindowImpact);
         setHoldings(currentHoldings);
-        setAttribution(portfolioAttribution);
         setChanges(portfolioChanges);
         setComposition(portfolioComposition);
         setActivity(portfolioActivity);
@@ -441,11 +413,6 @@ export default function App() {
     };
   }, [account, start, end, benchmarkEnabled, benchmarkSymbol, includeSymbols, excludeSymbols]);
 
-  const heatmap = useMemo(() => {
-    if (!metrics) return { x: [], y: [], z: [] as Array<Array<number | null>> };
-    return buildMonthlyHeatmap(metrics.monthly_returns);
-  }, [metrics]);
-
   const cumulativePortfolio = useMemo(
     () => buildCompoundedSeries(series?.rows ?? []),
     [series]
@@ -459,19 +426,12 @@ export default function App() {
     [composition]
   );
 
-  const latestPortfolioValue = series?.rows.at(-1)?.value ?? 0;
-  const latestBenchmarkValue = benchmarkSeries?.rows.at(-1)?.value ?? 0;
-  const valueGap = latestPortfolioValue - latestBenchmarkValue;
   const cumulativeReturn = metrics?.twr ?? 0;
   const benchmarkCumulativeReturn = benchmarkMetrics?.twr ?? 0;
   const cumulativeGap = cumulativeReturn - benchmarkCumulativeReturn;
   const twrGap = (metrics?.twr ?? 0) - (benchmarkMetrics?.twr ?? 0);
   const drawdownGap = (metrics?.max_drawdown ?? 0) - (benchmarkMetrics?.max_drawdown ?? 0);
   const sharpeGap = (metrics?.sharpe ?? 0) - (benchmarkMetrics?.sharpe ?? 0);
-  const topContributors = (attribution?.rows ?? []).slice(0, 5);
-  const topDetractors = [...(attribution?.rows ?? [])]
-    .sort((a, b) => a.contribution_value - b.contribution_value)
-    .slice(0, 5);
   const openedPositions = (changes?.rows ?? []).filter((row) => row.status === "OPENED");
   const closedPositions = (changes?.rows ?? []).filter((row) => row.status === "CLOSED");
   const resizedPositions = (changes?.rows ?? []).filter((row) => row.status === "INCREASED" || row.status === "DECREASED");
@@ -662,11 +622,11 @@ export default function App() {
             usdValue={summary?.total_value_usd ?? 0}
             note={`Snapshot ${summary?.as_of ?? "..."}`}
           />
-          <article className={`balance-card balance-card-accent ${deltaClass(valueGap)}`}>
-            <span className="metric-label">Filtered end value</span>
-            <strong>{num(latestPortfolioValue)}</strong>
-            <div className="balance-secondary">{benchmarkEnabled ? `${benchmarkSymbol} ${num(latestBenchmarkValue)}` : "Benchmark hidden"}</div>
-            <small>{start || "..."} to {end || "..."}</small>
+          <article className="balance-card balance-card-accent">
+            <span className="metric-label">Book snapshot date</span>
+            <strong>{summary?.as_of ?? "..."}</strong>
+            <div className="balance-secondary">Positions + cash inventory source</div>
+            <small>Live valuation refresh is handled separately from the book snapshot</small>
           </article>
         </section>
 
@@ -1005,83 +965,43 @@ export default function App() {
           <MetricCompareCard label="Sharpe ratio" portfolio={metrics?.sharpe ?? 0} benchmark={benchmarkMetrics?.sharpe ?? 0} format="num" />
         </section>
 
-        <section className="dashboard-grid">
-          <article className="panel panel-main">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Overview</span>
-                <h2>Cumulative return, cash flows neutralized</h2>
-              </div>
-              <div className="panel-badge">{account} vs {benchmarkSymbol}</div>
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <span className="panel-kicker">Overview</span>
+              <h2>Cumulative return, cash flows neutralized</h2>
             </div>
-            <Plot
-              style={{ width: "100%", height: 420 }}
-              data={[
-                {
-                  x: cumulativePortfolio.map((r) => r.date),
-                  y: cumulativePortfolio.map((r) => r.cumulative),
-                  type: "scatter",
-                  mode: "lines",
-                  name: `${account} cumulative`,
-                  line: { color: "#2563eb", width: 3 },
-                },
-                {
-                  x: cumulativeBenchmark.map((r) => r.date),
-                  y: cumulativeBenchmark.map((r) => r.cumulative),
-                  type: "scatter",
-                  mode: "lines",
-                  name: `${benchmarkSymbol} cumulative`,
-                  line: { color: "#0f766e", width: 2.5 },
-                  visible: benchmarkEnabled ? true : "legendonly",
-                },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                legend: { orientation: "h", x: 0, y: 1.08 },
-                yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                xaxis: { gridcolor: "#f1f5f9" },
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
-          </article>
-
-          <article className="panel panel-side">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Invested capital</span>
-                <h2>Filtered end-of-day value</h2>
-              </div>
-            </div>
-            <Plot
-              style={{ width: "100%", height: 420 }}
-              data={[
-                {
-                  x: series?.rows.map((r) => r.date) ?? [],
-                  y: series?.rows.map((r) => r.value) ?? [],
-                  type: "scatter",
-                  mode: "lines",
-                  name: `${account} value`,
-                  line: { color: "#2563eb", width: 2.5 },
-                },
-                {
-                  x: benchmarkSeries?.rows.map((r) => r.date) ?? [],
-                  y: benchmarkSeries?.rows.map((r) => r.value) ?? [],
-                  type: "scatter",
-                  mode: "lines",
-                  name: `${benchmarkSymbol} mirrored value`,
-                  line: { color: "#64748b", width: 2.5 },
-                  visible: benchmarkEnabled ? true : "legendonly",
-                },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                yaxis: { gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                xaxis: { gridcolor: "#f1f5f9" },
-                legend: { orientation: "h", x: 0, y: 1.08 },
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
-          </article>
+            <div className="panel-badge">{account} vs {benchmarkSymbol}</div>
+          </div>
+          <Plot
+            style={{ width: "100%", height: 420 }}
+            data={[
+              {
+                x: cumulativePortfolio.map((r) => r.date),
+                y: cumulativePortfolio.map((r) => r.cumulative),
+                type: "scatter",
+                mode: "lines",
+                name: `${account} cumulative`,
+                line: { color: "#2563eb", width: 3 },
+              },
+              {
+                x: cumulativeBenchmark.map((r) => r.date),
+                y: cumulativeBenchmark.map((r) => r.cumulative),
+                type: "scatter",
+                mode: "lines",
+                name: `${benchmarkSymbol} cumulative`,
+                line: { color: "#0f766e", width: 2.5 },
+                visible: benchmarkEnabled ? true : "legendonly",
+              },
+            ]}
+            layout={{
+              ...plotBaseLayout,
+              legend: { orientation: "h", x: 0, y: 1.08 },
+              yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+              xaxis: { gridcolor: "#f1f5f9" },
+            }}
+            config={{ responsive: true, displaylogo: false }}
+          />
         </section>
 
         <section className="dashboard-grid">
@@ -1238,67 +1158,6 @@ export default function App() {
           </article>
         </section>
 
-        <section className="dashboard-grid">
-          <article className="panel">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Returns</span>
-                <h2>Monthly heatmap</h2>
-              </div>
-            </div>
-            <Plot
-              style={{ width: "100%", height: 360 }}
-              data={[
-                {
-                  x: heatmap.x,
-                  y: heatmap.y,
-                  z: heatmap.z,
-                  type: "heatmap",
-                  colorscale: [
-                    [0, "#fca5a5"],
-                    [0.5, "#f8fafc"],
-                    [1, "#86efac"],
-                  ],
-                  zmid: 0,
-                  hovertemplate: "Year %{y}<br>%{x}: %{z:.2f}%<extra></extra>",
-                },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                xaxis: { side: "top" },
-                yaxis: { autorange: "reversed" },
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
-          </article>
-
-          <article className="panel">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Attribution</span>
-                <h2>Waterfall by stock</h2>
-              </div>
-            </div>
-            <Plot
-              style={{ width: "100%", height: 360 }}
-              data={[
-                {
-                  type: "waterfall",
-                  orientation: "v",
-                  x: attribution?.rows.map((r) => r.symbol) ?? [],
-                  y: attribution?.rows.map((r) => r.contribution_value) ?? [],
-                  measure: (attribution?.rows.map(() => "relative") ?? []) as Array<"relative" | "absolute" | "total">,
-                  connector: { line: { color: "#cbd5e1" } },
-                  increasing: { marker: { color: "#22c55e" } },
-                  decreasing: { marker: { color: "#f43f5e" } },
-                },
-              ]}
-              layout={plotBaseLayout}
-              config={{ responsive: true, displaylogo: false }}
-            />
-          </article>
-        </section>
-
         <section className="panel">
           <div className="panel-head">
             <div>
@@ -1386,42 +1245,6 @@ export default function App() {
               </tbody>
             </table>
           </div>
-        </section>
-
-        <section className="insight-grid">
-          <article className="panel insight-panel">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Winners</span>
-                <h2>Top contributors</h2>
-              </div>
-            </div>
-            <ul className="insight-list">
-              {topContributors.map((row) => (
-                <li key={`top-${row.symbol}`}>
-                  <span>{row.symbol}</span>
-                  <strong className={deltaClass(row.contribution_value)}>{signedNum(row.contribution_value)}</strong>
-                </li>
-              ))}
-            </ul>
-          </article>
-
-          <article className="panel insight-panel">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Losers</span>
-                <h2>Top detractors</h2>
-              </div>
-            </div>
-            <ul className="insight-list">
-              {topDetractors.map((row) => (
-                <li key={`low-${row.symbol}`}>
-                  <span>{row.symbol}</span>
-                  <strong className={deltaClass(row.contribution_value)}>{signedNum(row.contribution_value)}</strong>
-                </li>
-              ))}
-            </ul>
-          </article>
         </section>
 
         <section className="panel">
