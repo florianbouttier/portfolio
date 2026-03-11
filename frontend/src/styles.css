@@ -480,6 +480,33 @@ select:focus,
   gap: 16px;
 }
 
+.chart-placeholder {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  border-radius: 24px;
+  border: 1px dashed var(--border-strong);
+  background:
+    linear-gradient(135deg, rgba(37, 99, 235, 0.05), rgba(15, 118, 110, 0.04)),
+    #ffffff;
+  padding: 24px;
+}
+
+.chart-placeholder strong {
+  font-size: 1rem;
+  letter-spacing: -0.02em;
+}
+
+.chart-placeholder p {
+  margin: 0;
+  max-width: 44ch;
+  color: var(--muted-strong);
+  line-height: 1.55;
+}
+
 .panel {
   border-radius: 28px;
   padding: 20px;

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import Plot from "react-plotly.js";
+import { Suspense, lazy, startTransition, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   fetchCurrencyImpact,
@@ -30,6 +30,8 @@ import type {
   ValueBreakdownRow,
 } from "./types";
 import { downloadCsv } from "./utils/csv";
+
+const Plot = lazy(() => import("react-plotly.js"));
 
 function formatPctMagnitude(value: number): string {
   const scaled = value * 100;
@@ -216,6 +218,46 @@ function BalanceCard(props: {
   );
 }
 
+function ChartPlaceholder(props: {
+  height: number;
+  chartsEnabled: boolean;
+  onEnable: () => void;
+}) {
+  const { height, chartsEnabled, onEnable } = props;
+  return (
+    <div className="chart-placeholder" style={{ minHeight: height }}>
+      <strong>{chartsEnabled ? "Loading charts..." : "Charts paused for fast load"}</strong>
+      <p>
+        {chartsEnabled
+          ? "Plot rendering is loading in a separate chunk."
+          : "Load the heavy chart bundle only when you need it. The dashboard stays usable immediately without Plotly."}
+      </p>
+      {!chartsEnabled ? (
+        <button type="button" className="button" onClick={onEnable}>
+          Load charts
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function PlotSurface(props: {
+  chartsEnabled: boolean;
+  height: number;
+  onEnable: () => void;
+  children: ReactNode;
+}) {
+  const { chartsEnabled, height, onEnable, children } = props;
+  if (!chartsEnabled) {
+    return <ChartPlaceholder height={height} chartsEnabled={false} onEnable={onEnable} />;
+  }
+  return (
+    <Suspense fallback={<ChartPlaceholder height={height} chartsEnabled onEnable={onEnable} />}>
+      {children}
+    </Suspense>
+  );
+}
+
 export default function App() {
   const [view, setView] = useState<"dashboard" | "focus">("dashboard");
   const [account, setAccount] = useState("CTO");
@@ -224,6 +266,7 @@ export default function App() {
   const [focusDate, setFocusDate] = useState(formatDateInput(new Date()));
   const [benchmarkEnabled, setBenchmarkEnabled] = useState(true);
   const [benchmarkSymbol, setBenchmarkSymbol] = useState("SPY");
+  const [chartsEnabled, setChartsEnabled] = useState(false);
   const [includeSymbolsRaw, setIncludeSymbolsRaw] = useState("");
   const [excludeSymbolsRaw, setExcludeSymbolsRaw] = useState("");
   const [loading, setLoading] = useState(false);
@@ -296,7 +339,41 @@ export default function App() {
         setLoading(true);
         setError(null);
 
-        const [portfolioSeries, portfolioMetrics, portfolioCurrencyImpact, portfolioWindowImpact, currentHoldings, portfolioChanges, portfolioComposition, portfolioActivity, todayFocus] = await Promise.all([
+        const benchmarkSeriesRequest = benchmarkEnabled
+          ? fetchBenchmarkSeries({
+              account,
+              start,
+              end,
+              benchmarkSymbol,
+              includeSymbols,
+              excludeSymbols,
+            })
+          : Promise.resolve(null);
+        const benchmarkMetricsRequest = benchmarkEnabled
+          ? fetchPortfolioMetrics({
+              account,
+              start,
+              end,
+              benchmark: true,
+              benchmarkSymbol,
+              includeSymbols,
+              excludeSymbols,
+            })
+          : Promise.resolve(null);
+
+        const [
+          portfolioSeries,
+          portfolioMetrics,
+          portfolioCurrencyImpact,
+          portfolioWindowImpact,
+          currentHoldings,
+          portfolioChanges,
+          portfolioComposition,
+          portfolioActivity,
+          todayFocus,
+          benchmarkSeriesResponse,
+          benchmarkMetricsResponse,
+        ] = await Promise.all([
           fetchPortfolioSeries({
             account,
             start,
@@ -358,32 +435,9 @@ export default function App() {
             includeSymbols,
             excludeSymbols,
           }),
+          benchmarkSeriesRequest,
+          benchmarkMetricsRequest,
         ]);
-
-        let benchmarkSeriesResponse: BenchmarkSeriesResponse | null = null;
-        let benchmarkMetricsResponse: MetricsResponse | null = null;
-
-        if (benchmarkEnabled) {
-          [benchmarkSeriesResponse, benchmarkMetricsResponse] = await Promise.all([
-            fetchBenchmarkSeries({
-              account,
-              start,
-              end,
-              benchmarkSymbol,
-              includeSymbols,
-              excludeSymbols,
-            }),
-            fetchPortfolioMetrics({
-              account,
-              start,
-              end,
-              benchmark: true,
-              benchmarkSymbol,
-              includeSymbols,
-              excludeSymbols,
-            }),
-          ]);
-        }
 
         if (canceled) return;
 
@@ -555,6 +609,12 @@ export default function App() {
     hoverlabel: { bgcolor: "#0f172a", bordercolor: "#cbd5e1", font: { color: "#f8fafc" } },
   } as const;
 
+  function enableCharts(): void {
+    startTransition(() => {
+      setChartsEnabled(true);
+    });
+  }
+
   return (
     <div className="app-shell">
       <div className="ambient ambient-left" />
@@ -715,9 +775,10 @@ export default function App() {
                 <h2>Portfolio vs {benchmarkSymbol} in local return through the session</h2>
               </div>
             </div>
-            <Plot
-              style={{ width: "100%", height: 340 }}
-              data={[
+            <PlotSurface chartsEnabled={chartsEnabled} height={340} onEnable={enableCharts}>
+              <Plot
+                style={{ width: "100%", height: 340 }}
+                data={[
                 {
                   x: focusSeries.map((row) => row.timestamp),
                   y: focusSeries.map((row) => row.portfolio_return * 100),
@@ -749,36 +810,37 @@ export default function App() {
                   text: focusMarkers.map((row) => `${row.action} ${row.symbol} ${num(row.quantity)} @ ${num(row.price)}`),
                   hovertemplate: "%{text}<br>%{x}<br>Portfolio local %{y:.2f}%<extra></extra>",
                 },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                xaxis: { gridcolor: "#f1f5f9" },
-                legend: { orientation: "h", x: 0, y: 1.08 },
-                shapes: focusOpenMarkers.map((marker) => ({
-                  type: "line",
-                  x0: marker.value,
-                  x1: marker.value,
-                  y0: 0,
-                  y1: 1,
-                  yref: "paper",
-                  line: { color: marker.color, dash: marker.dash, width: 2 },
-                })),
-                annotations: focusOpenMarkers.map((marker) => ({
-                  x: marker.value,
-                  y: marker.y,
-                  yref: "paper",
-                  text: marker.label,
-                  showarrow: false,
-                  xanchor: "left",
-                  bgcolor: "#ffffff",
-                  bordercolor: marker.color,
-                  borderpad: 4,
-                  font: { color: marker.color, size: 11 },
-                })),
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
+                ]}
+                layout={{
+                  ...plotBaseLayout,
+                  yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+                  xaxis: { gridcolor: "#f1f5f9" },
+                  legend: { orientation: "h", x: 0, y: 1.08 },
+                  shapes: focusOpenMarkers.map((marker) => ({
+                    type: "line",
+                    x0: marker.value,
+                    x1: marker.value,
+                    y0: 0,
+                    y1: 1,
+                    yref: "paper",
+                    line: { color: marker.color, dash: marker.dash, width: 2 },
+                  })),
+                  annotations: focusOpenMarkers.map((marker) => ({
+                    x: marker.value,
+                    y: marker.y,
+                    yref: "paper",
+                    text: marker.label,
+                    showarrow: false,
+                    xanchor: "left",
+                    bgcolor: "#ffffff",
+                    bordercolor: marker.color,
+                    borderpad: 4,
+                    font: { color: marker.color, size: 11 },
+                  })),
+                }}
+                config={{ responsive: true, displaylogo: false }}
+              />
+            </PlotSurface>
           </article>
 
           <article className="panel panel-inner focus-section-gap">
@@ -793,9 +855,10 @@ export default function App() {
               <span className="status-pill">Bars show contribution to performance, labels show local return</span>
               <span className="status-pill">Hover keeps P&amp;L in EUR</span>
             </div>
-            <Plot
-              style={{ width: "100%", height: 380 }}
-              data={[
+            <PlotSurface chartsEnabled={chartsEnabled} height={380} onEnable={enableCharts}>
+              <Plot
+                style={{ width: "100%", height: 380 }}
+                data={[
                 {
                   type: "waterfall",
                   orientation: "v",
@@ -811,21 +874,22 @@ export default function App() {
                   textposition: "outside",
                   hovertemplate: "%{x}<br>Contribution %{customdata[2]}<br>Local return %{customdata[0]}<br>P&L %{customdata[1]} EUR<extra></extra>",
                 },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                margin: { l: 60, r: 20, t: 24, b: 64 },
-                yaxis: {
-                  title: { text: "Contribution to return" },
-                  ticksuffix: "%",
-                  gridcolor: "#e5e7eb",
-                  zerolinecolor: "#cbd5e1",
-                },
-                xaxis: { tickangle: -18 },
-                showlegend: false,
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
+                ]}
+                layout={{
+                  ...plotBaseLayout,
+                  margin: { l: 60, r: 20, t: 24, b: 64 },
+                  yaxis: {
+                    title: { text: "Contribution to return" },
+                    ticksuffix: "%",
+                    gridcolor: "#e5e7eb",
+                    zerolinecolor: "#cbd5e1",
+                  },
+                  xaxis: { tickangle: -18 },
+                  showlegend: false,
+                }}
+                config={{ responsive: true, displaylogo: false }}
+              />
+            </PlotSurface>
           </article>
 
           <div className="table-wrap">
@@ -962,6 +1026,14 @@ export default function App() {
               {(loading || boundsLoading) ? "Refreshing" : error ? "Load issue" : "Data loaded"}
             </span>
             {error ? <span className="status-pill is-error">{error}</span> : null}
+            <span className={`status-pill ${chartsEnabled ? "is-positive" : ""}`}>
+              {chartsEnabled ? "Charts loaded" : "Charts deferred for fast load"}
+            </span>
+            {!chartsEnabled ? (
+              <button type="button" className="button" onClick={enableCharts}>
+                Load charts
+              </button>
+            ) : null}
             {!error && metrics && benchmarkMetrics ? (
               <>
                 <span className={`status-pill ${deltaClass(twrGap)}`}>TWR gap {signedPct(twrGap)}</span>
@@ -989,9 +1061,10 @@ export default function App() {
               </div>
               <div className="panel-badge">{account} vs {benchmarkSymbol} · {start || "..."} to {end || "..."}</div>
             </div>
-          <Plot
-            style={{ width: "100%", height: 420 }}
-            data={[
+          <PlotSurface chartsEnabled={chartsEnabled} height={420} onEnable={enableCharts}>
+            <Plot
+              style={{ width: "100%", height: 420 }}
+              data={[
               {
                 x: cumulativePortfolio.map((r) => r.date),
                 y: cumulativePortfolio.map((r) => r.cumulative),
@@ -1009,15 +1082,16 @@ export default function App() {
                 line: { color: "#0f766e", width: 2.5 },
                 visible: benchmarkEnabled ? true : "legendonly",
               },
-            ]}
-            layout={{
-              ...plotBaseLayout,
-              legend: { orientation: "h", x: 0, y: 1.08 },
-              yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-              xaxis: { gridcolor: "#f1f5f9" },
-            }}
-            config={{ responsive: true, displaylogo: false }}
-          />
+              ]}
+              layout={{
+                ...plotBaseLayout,
+                legend: { orientation: "h", x: 0, y: 1.08 },
+                yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+                xaxis: { gridcolor: "#f1f5f9" },
+              }}
+              config={{ responsive: true, displaylogo: false }}
+            />
+          </PlotSurface>
         </section>
 
         <section className="dashboard-grid">
@@ -1029,17 +1103,19 @@ export default function App() {
               </div>
               <div className="panel-badge">Daily weights by symbol</div>
             </div>
-            <Plot
-              style={{ width: "100%", height: 360 }}
-              data={compositionTraces}
-              layout={{
-                ...plotBaseLayout,
-                yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                xaxis: { gridcolor: "#f1f5f9" },
-                legend: { orientation: "h", x: 0, y: 1.08 },
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
+            <PlotSurface chartsEnabled={chartsEnabled} height={360} onEnable={enableCharts}>
+              <Plot
+                style={{ width: "100%", height: 360 }}
+                data={compositionTraces}
+                layout={{
+                  ...plotBaseLayout,
+                  yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+                  xaxis: { gridcolor: "#f1f5f9" },
+                  legend: { orientation: "h", x: 0, y: 1.08 },
+                }}
+                config={{ responsive: true, displaylogo: false }}
+              />
+            </PlotSurface>
           </article>
 
           <article className="panel">
@@ -1050,9 +1126,10 @@ export default function App() {
               </div>
             </div>
             <div className="donut-grid">
-              <Plot
-                style={{ width: "100%", height: 320 }}
-                data={[
+              <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
+                <Plot
+                  style={{ width: "100%", height: 320 }}
+                  data={[
                   {
                     labels: startAllocation.map((row) => row.symbol),
                     values: startAllocation.map((row) => row.weight * 100),
@@ -1061,18 +1138,20 @@ export default function App() {
                     sort: false,
                     textinfo: "label+percent",
                   },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  showlegend: false,
-                  margin: { l: 10, r: 10, t: 30, b: 10 },
-                  annotations: [{ text: "Start", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
-              <Plot
-                style={{ width: "100%", height: 320 }}
-                data={[
+                  ]}
+                  layout={{
+                    ...plotBaseLayout,
+                    showlegend: false,
+                    margin: { l: 10, r: 10, t: 30, b: 10 },
+                    annotations: [{ text: "Start", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
+                  }}
+                  config={{ responsive: true, displaylogo: false }}
+                />
+              </PlotSurface>
+              <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
+                <Plot
+                  style={{ width: "100%", height: 320 }}
+                  data={[
                   {
                     labels: endAllocation.map((row) => row.symbol),
                     values: endAllocation.map((row) => row.weight * 100),
@@ -1081,15 +1160,16 @@ export default function App() {
                     sort: false,
                     textinfo: "label+percent",
                   },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  showlegend: false,
-                  margin: { l: 10, r: 10, t: 30, b: 10 },
-                  annotations: [{ text: "End", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
+                  ]}
+                  layout={{
+                    ...plotBaseLayout,
+                    showlegend: false,
+                    margin: { l: 10, r: 10, t: 30, b: 10 },
+                    annotations: [{ text: "End", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
+                  }}
+                  config={{ responsive: true, displaylogo: false }}
+                />
+              </PlotSurface>
             </div>
           </article>
         </section>
@@ -1102,9 +1182,10 @@ export default function App() {
                 <h2>Drawdown overlay</h2>
               </div>
             </div>
-            <Plot
-              style={{ width: "100%", height: 320 }}
-              data={[
+            <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
+              <Plot
+                style={{ width: "100%", height: 320 }}
+                data={[
                 {
                   x: series?.rows.map((r) => r.date) ?? [],
                   y: series?.rows.map((r) => r.drawdown * 100) ?? [],
@@ -1124,15 +1205,16 @@ export default function App() {
                   name: `${benchmarkSymbol} drawdown`,
                   visible: benchmarkEnabled ? true : "legendonly",
                 },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                xaxis: { gridcolor: "#f1f5f9" },
-                legend: { orientation: "h", x: 0, y: 1.08 },
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
+                ]}
+                layout={{
+                  ...plotBaseLayout,
+                  yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+                  xaxis: { gridcolor: "#f1f5f9" },
+                  legend: { orientation: "h", x: 0, y: 1.08 },
+                }}
+                config={{ responsive: true, displaylogo: false }}
+              />
+            </PlotSurface>
           </article>
 
           <article className="panel">
@@ -1142,9 +1224,10 @@ export default function App() {
                 <h2>Rolling Sharpe (63d)</h2>
               </div>
             </div>
-            <Plot
-              style={{ width: "100%", height: 320 }}
-              data={[
+            <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
+              <Plot
+                style={{ width: "100%", height: 320 }}
+                data={[
                 {
                   x: metrics?.rolling_sharpe.map((r) => r.date) ?? [],
                   y: metrics?.rolling_sharpe.map((r) => r.value) ?? [],
@@ -1162,15 +1245,16 @@ export default function App() {
                   name: `${benchmarkSymbol} rolling Sharpe`,
                   visible: benchmarkEnabled ? true : "legendonly",
                 },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                yaxis: { gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                xaxis: { gridcolor: "#f1f5f9" },
-                legend: { orientation: "h", x: 0, y: 1.08 },
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
+                ]}
+                layout={{
+                  ...plotBaseLayout,
+                  yaxis: { gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+                  xaxis: { gridcolor: "#f1f5f9" },
+                  legend: { orientation: "h", x: 0, y: 1.08 },
+                }}
+                config={{ responsive: true, displaylogo: false }}
+              />
+            </PlotSurface>
           </article>
         </section>
 
@@ -1189,9 +1273,10 @@ export default function App() {
             <span className="status-pill">Labels show local return per stock</span>
             <span className="status-pill">Hover keeps P&amp;L in EUR</span>
           </div>
-          <Plot
-            style={{ width: "100%", height: 360 }}
-            data={[
+          <PlotSurface chartsEnabled={chartsEnabled} height={360} onEnable={enableCharts}>
+            <Plot
+              style={{ width: "100%", height: 360 }}
+              data={[
               {
                 type: "waterfall",
                 orientation: "v",
@@ -1207,16 +1292,17 @@ export default function App() {
                 textposition: "outside",
                 hovertemplate: "%{x}<br>Contribution %{customdata[2]}<br>Local return %{customdata[0]}<br>P&L %{customdata[1]} EUR<extra></extra>",
               },
-            ]}
-            layout={{
-              ...plotBaseLayout,
-              margin: { l: 60, r: 20, t: 24, b: 64 },
-              yaxis: { title: { text: "Contribution to return" }, ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-              xaxis: { tickangle: -16 },
-              showlegend: false,
-            }}
-            config={{ responsive: true, displaylogo: false }}
-          />
+              ]}
+              layout={{
+                ...plotBaseLayout,
+                margin: { l: 60, r: 20, t: 24, b: 64 },
+                yaxis: { title: { text: "Contribution to return" }, ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
+                xaxis: { tickangle: -16 },
+                showlegend: false,
+              }}
+              config={{ responsive: true, displaylogo: false }}
+            />
+          </PlotSurface>
         </section>
 
         <section className="panel">
@@ -1404,9 +1490,10 @@ export default function App() {
           </div>
 
           <div className="donut-grid">
-            <Plot
-              style={{ width: "100%", height: 320 }}
-              data={[
+            <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
+              <Plot
+                style={{ width: "100%", height: 320 }}
+                data={[
                 {
                   labels: startAllocation.map((row) => row.symbol),
                   values: startAllocation.map((row) => row.value),
@@ -1415,18 +1502,20 @@ export default function App() {
                   sort: false,
                   textinfo: "label+percent",
                 },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                showlegend: false,
-                margin: { l: 10, r: 10, t: 30, b: 10 },
-                annotations: [{ text: "Entry mix", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
-            <Plot
-              style={{ width: "100%", height: 320 }}
-              data={[
+                ]}
+                layout={{
+                  ...plotBaseLayout,
+                  showlegend: false,
+                  margin: { l: 10, r: 10, t: 30, b: 10 },
+                  annotations: [{ text: "Entry mix", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
+                }}
+                config={{ responsive: true, displaylogo: false }}
+              />
+            </PlotSurface>
+            <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
+              <Plot
+                style={{ width: "100%", height: 320 }}
+                data={[
                 {
                   labels: endAllocation.map((row) => row.symbol),
                   values: endAllocation.map((row) => row.value),
@@ -1435,15 +1524,16 @@ export default function App() {
                   sort: false,
                   textinfo: "label+percent",
                 },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                showlegend: false,
-                margin: { l: 10, r: 10, t: 30, b: 10 },
-                annotations: [{ text: "Current mix", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
+                ]}
+                layout={{
+                  ...plotBaseLayout,
+                  showlegend: false,
+                  margin: { l: 10, r: 10, t: 30, b: 10 },
+                  annotations: [{ text: "Current mix", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
+                }}
+                config={{ responsive: true, displaylogo: false }}
+              />
+            </PlotSurface>
           </div>
         </section>
         </>
