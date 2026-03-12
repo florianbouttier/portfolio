@@ -1,5 +1,4 @@
-import { Suspense, lazy, startTransition, useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   fetchCurrencyImpact,
@@ -29,9 +28,8 @@ import type {
   WindowImpactResponse,
   ValueBreakdownRow,
 } from "./types";
+import { DonutChart, MultiLineChart, StackedAreaWeightsChart, WaterfallChart } from "./components/charts";
 import { downloadCsv } from "./utils/csv";
-
-const Plot = lazy(() => import("react-plotly.js"));
 
 function formatPctMagnitude(value: number): string {
   const scaled = value * 100;
@@ -151,22 +149,28 @@ function nativeBreakdown(rows: ValueBreakdownRow[]): string {
   return values.length > 0 ? values.join(" · ") : "No balance";
 }
 
-function buildCompositionTraces(rows: PortfolioCompositionResponse["rows"]): Array<Record<string, unknown>> {
-  const symbols = [...new Set(rows.map((row) => row.symbol))];
-  return symbols.map((symbol) => {
-    const points = rows.filter((row) => row.symbol === symbol);
-    return {
-      x: points.map((point) => point.date),
-      y: points.map((point) => point.weight * 100),
-      type: "scatter",
-      mode: "lines",
-      stackgroup: "weights",
-      groupnorm: "percent",
-      name: symbol,
-      hovertemplate: `${symbol}<br>%{x}<br>%{y:.2f}%<extra></extra>`,
-      line: { width: 1.6 },
-    };
-  });
+function buildCompositionAreaRows(rows: PortfolioCompositionResponse["rows"]): Array<Record<string, string | number>> {
+  const byDate = new Map<string, Record<string, string | number>>();
+  for (const row of rows) {
+    const current = byDate.get(row.date) ?? { date: row.date };
+    current[row.symbol] = row.weight * 100;
+    byDate.set(row.date, current);
+  }
+  return [...byDate.values()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+}
+
+function formatShortDate(value: string): string {
+  return new Intl.DateTimeFormat("fr-FR", {
+    month: "short",
+    day: "2-digit",
+  }).format(new Date(value));
+}
+
+function formatShortTime(value: string): string {
+  return new Intl.DateTimeFormat("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
 }
 
 function MetricCompareCard(props: {
@@ -218,46 +222,6 @@ function BalanceCard(props: {
   );
 }
 
-function ChartPlaceholder(props: {
-  height: number;
-  chartsEnabled: boolean;
-  onEnable: () => void;
-}) {
-  const { height, chartsEnabled, onEnable } = props;
-  return (
-    <div className="chart-placeholder" style={{ minHeight: height }}>
-      <strong>{chartsEnabled ? "Loading charts..." : "Charts paused for fast load"}</strong>
-      <p>
-        {chartsEnabled
-          ? "Plot rendering is loading in a separate chunk."
-          : "Load the heavy chart bundle only when you need it. The dashboard stays usable immediately without Plotly."}
-      </p>
-      {!chartsEnabled ? (
-        <button type="button" className="button" onClick={onEnable}>
-          Load charts
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-function PlotSurface(props: {
-  chartsEnabled: boolean;
-  height: number;
-  onEnable: () => void;
-  children: ReactNode;
-}) {
-  const { chartsEnabled, height, onEnable, children } = props;
-  if (!chartsEnabled) {
-    return <ChartPlaceholder height={height} chartsEnabled={false} onEnable={onEnable} />;
-  }
-  return (
-    <Suspense fallback={<ChartPlaceholder height={height} chartsEnabled onEnable={onEnable} />}>
-      {children}
-    </Suspense>
-  );
-}
-
 export default function App() {
   const [view, setView] = useState<"dashboard" | "focus">("dashboard");
   const [account, setAccount] = useState("CTO");
@@ -266,12 +230,14 @@ export default function App() {
   const [focusDate, setFocusDate] = useState(formatDateInput(new Date()));
   const [benchmarkEnabled, setBenchmarkEnabled] = useState(true);
   const [benchmarkSymbol, setBenchmarkSymbol] = useState("SPY");
-  const [chartsEnabled, setChartsEnabled] = useState(false);
   const [includeSymbolsRaw, setIncludeSymbolsRaw] = useState("");
   const [excludeSymbolsRaw, setExcludeSymbolsRaw] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [benchmarkLoading, setBenchmarkLoading] = useState(false);
+  const [focusLoading, setFocusLoading] = useState(false);
   const [boundsLoading, setBoundsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const [focusError, setFocusError] = useState<string | null>(null);
 
   const [series, setSeries] = useState<PortfolioSeriesResponse | null>(null);
   const [benchmarkSeries, setBenchmarkSeries] = useState<BenchmarkSeriesResponse | null>(null);
@@ -318,7 +284,8 @@ export default function App() {
       }
     }
 
-    setError(null);
+    setDashboardError(null);
+    setFocusError(null);
     setStart("");
     setEnd("");
     setSummary(null);
@@ -335,51 +302,20 @@ export default function App() {
     async function load(): Promise<void> {
       if (!start || !end) return;
 
+      if (view !== "dashboard") return;
+
       try {
-        setLoading(true);
-        setError(null);
-
-        const benchmarkSeriesRequest = benchmarkEnabled
-          ? fetchBenchmarkSeries({
-              account,
-              start,
-              end,
-              benchmarkSymbol,
-              includeSymbols,
-              excludeSymbols,
-            })
-          : Promise.resolve(null);
-        const benchmarkMetricsRequest = benchmarkEnabled
-          ? fetchPortfolioMetrics({
-              account,
-              start,
-              end,
-              benchmark: true,
-              benchmarkSymbol,
-              includeSymbols,
-              excludeSymbols,
-            })
-          : Promise.resolve(null);
-
-        const [
-          portfolioSeries,
-          portfolioMetrics,
-          portfolioCurrencyImpact,
-          portfolioWindowImpact,
-          currentHoldings,
-          portfolioChanges,
-          portfolioComposition,
-          portfolioActivity,
-          todayFocus,
-          benchmarkSeriesResponse,
-          benchmarkMetricsResponse,
-        ] = await Promise.all([
+        setDashboardLoading(true);
+        setDashboardError(null);
+        const tasks = [
           fetchPortfolioSeries({
             account,
             start,
             end,
             includeSymbols,
             excludeSymbols,
+          }).then((value) => {
+            if (!canceled) setSeries(value);
           }),
           fetchPortfolioMetrics({
             account,
@@ -388,6 +324,8 @@ export default function App() {
             benchmark: false,
             includeSymbols,
             excludeSymbols,
+          }).then((value) => {
+            if (!canceled) setMetrics(value);
           }),
           fetchCurrencyImpact({
             account,
@@ -396,6 +334,8 @@ export default function App() {
             baseCurrency: "EUR",
             includeSymbols,
             excludeSymbols,
+          }).then((value) => {
+            if (!canceled) setCurrencyImpact(value);
           }),
           fetchWindowImpact({
             account,
@@ -404,14 +344,20 @@ export default function App() {
             baseCurrency: "EUR",
             includeSymbols,
             excludeSymbols,
+          }).then((value) => {
+            if (!canceled) setWindowImpact(value);
           }),
-          fetchHoldings({ account, date: end }),
+          fetchHoldings({ account, date: end }).then((value) => {
+            if (!canceled) setHoldings(value);
+          }),
           fetchPortfolioChanges({
             account,
             start,
             end,
             includeSymbols,
             excludeSymbols,
+          }).then((value) => {
+            if (!canceled) setChanges(value);
           }),
           fetchPortfolioComposition({
             account,
@@ -419,6 +365,8 @@ export default function App() {
             end,
             includeSymbols,
             excludeSymbols,
+          }).then((value) => {
+            if (!canceled) setComposition(value);
           }),
           fetchPortfolioActivity({
             account,
@@ -426,39 +374,24 @@ export default function App() {
             end,
             includeSymbols,
             excludeSymbols,
+          }).then((value) => {
+            if (!canceled) setActivity(value);
           }),
-          fetchFocusToday({
-            account,
-            date: focusDate,
-            benchmarkSymbol,
-            baseCurrency: "EUR",
-            includeSymbols,
-            excludeSymbols,
-          }),
-          benchmarkSeriesRequest,
-          benchmarkMetricsRequest,
-        ]);
+        ];
 
+        const results = await Promise.allSettled(tasks);
         if (canceled) return;
-
-        setSeries(portfolioSeries);
-        setMetrics(portfolioMetrics);
-        setCurrencyImpact(portfolioCurrencyImpact);
-        setWindowImpact(portfolioWindowImpact);
-        setHoldings(currentHoldings);
-        setChanges(portfolioChanges);
-        setComposition(portfolioComposition);
-        setActivity(portfolioActivity);
-        setFocusToday(todayFocus);
-        setBenchmarkSeries(benchmarkSeriesResponse);
-        setBenchmarkMetrics(benchmarkMetricsResponse);
+        const rejected = results.find((result) => result.status === "rejected");
+        if (rejected?.status === "rejected") {
+          throw rejected.reason;
+        }
       } catch (err) {
         if (!canceled) {
-          setError(err instanceof Error ? err.message : "Unexpected error while loading data");
+          setDashboardError(err instanceof Error ? err.message : "Unexpected error while loading dashboard data");
         }
       } finally {
         if (!canceled) {
-          setLoading(false);
+          setDashboardLoading(false);
         }
       }
     }
@@ -467,7 +400,97 @@ export default function App() {
     return () => {
       canceled = true;
     };
-  }, [account, start, end, focusDate, benchmarkEnabled, benchmarkSymbol, includeSymbols, excludeSymbols]);
+  }, [view, account, start, end, benchmarkEnabled, benchmarkSymbol, includeSymbols, excludeSymbols]);
+
+  useEffect(() => {
+    let canceled = false;
+
+    async function loadBenchmark(): Promise<void> {
+      if (view !== "dashboard" || !start || !end) return;
+      if (!benchmarkEnabled) {
+        setBenchmarkSeries(null);
+        setBenchmarkMetrics(null);
+        return;
+      }
+
+      try {
+        setBenchmarkLoading(true);
+        const [seriesResponse, metricsResponse] = await Promise.all([
+          fetchBenchmarkSeries({
+            account,
+            start,
+            end,
+            benchmarkSymbol,
+            includeSymbols,
+            excludeSymbols,
+          }),
+          fetchPortfolioMetrics({
+            account,
+            start,
+            end,
+            benchmark: true,
+            benchmarkSymbol,
+            includeSymbols,
+            excludeSymbols,
+          }),
+        ]);
+        if (canceled) return;
+        setBenchmarkSeries(seriesResponse);
+        setBenchmarkMetrics(metricsResponse);
+      } catch (err) {
+        if (!canceled) {
+          setDashboardError(err instanceof Error ? err.message : "Unexpected error while loading benchmark data");
+          setBenchmarkSeries(null);
+          setBenchmarkMetrics(null);
+        }
+      } finally {
+        if (!canceled) {
+          setBenchmarkLoading(false);
+        }
+      }
+    }
+
+    void loadBenchmark();
+    return () => {
+      canceled = true;
+    };
+  }, [view, account, start, end, benchmarkEnabled, benchmarkSymbol, includeSymbols, excludeSymbols]);
+
+  useEffect(() => {
+    let canceled = false;
+
+    async function loadFocus(): Promise<void> {
+      if (view !== "focus") return;
+
+      try {
+        setFocusLoading(true);
+        setFocusError(null);
+        const todayFocus = await fetchFocusToday({
+          account,
+          date: focusDate,
+          benchmarkSymbol,
+          baseCurrency: "EUR",
+          includeSymbols,
+          excludeSymbols,
+        });
+        if (canceled) return;
+        setFocusToday(todayFocus);
+      } catch (err) {
+        if (!canceled) {
+          setFocusError(err instanceof Error ? err.message : "Unexpected error while loading today focus");
+        }
+      } finally {
+        if (!canceled) {
+          setFocusLoading(false);
+        }
+      }
+    }
+
+    void loadFocus();
+    return () => {
+      canceled = true;
+    };
+  }, [view, account, focusDate, benchmarkSymbol, includeSymbols, excludeSymbols]);
 
   const cumulativePortfolio = useMemo(
     () => buildCompoundedSeries(series?.rows ?? []),
@@ -477,10 +500,15 @@ export default function App() {
     () => buildCompoundedSeries(benchmarkSeries?.rows ?? []),
     [benchmarkSeries]
   );
-  const compositionTraces = useMemo(
-    () => buildCompositionTraces(composition?.rows ?? []),
+  const compositionAreaData = useMemo(() => buildCompositionAreaRows(composition?.rows ?? []), [composition]);
+  const compositionKeys = useMemo(
+    () => [...new Set((composition?.rows ?? []).map((row) => row.symbol))],
     [composition]
   );
+  const dashboardStatusError = dashboardError;
+  const focusStatusError = focusError;
+  const loading = view === "dashboard" ? (dashboardLoading || benchmarkLoading) : focusLoading;
+  const error = view === "dashboard" ? dashboardStatusError : focusStatusError;
 
   const cumulativeReturn = metrics?.twr ?? 0;
   const benchmarkCumulativeReturn = benchmarkMetrics?.twr ?? 0;
@@ -501,7 +529,6 @@ export default function App() {
   const focusRows = focusToday?.rows ?? [];
   const focusCurrencyRows = focusToday?.currency_rows ?? [];
   const focusSeries = focusToday?.series ?? [];
-  const focusMarkers = focusToday?.trade_markers ?? [];
   const focusBenchmarkLocalReturn = focusToday?.benchmark_local_return ?? 0;
   const focusLocalGap = (focusToday?.local_return ?? 0) - focusBenchmarkLocalReturn;
   const todayInput = formatDateInput(new Date());
@@ -513,61 +540,69 @@ export default function App() {
   );
   const focusWaterfall = useMemo(() => {
     const localRows = focusImpactRows.filter((row) => Math.abs(row.local_pnl) >= 0.01);
-    return {
-      x: [
-        ...localRows.map((row) => row.symbol),
-        "Local subtotal",
-        "FX translation",
-        "EUR total",
-      ],
-      y: [
-        ...localRows.map((row) => ((focusToday?.previous_value ?? 0) > 0 ? (row.local_pnl / (focusToday?.previous_value ?? 1)) * 100 : 0)),
-        (focusToday?.local_return ?? 0) * 100,
-        (focusToday?.fx_impact_return ?? 0) * 100,
-        (focusToday?.portfolio_return ?? 0) * 100,
-      ],
-      measure: [
-        ...localRows.map(() => "relative" as const),
-        "total" as const,
-        "relative" as const,
-        "total" as const,
-      ],
-      customdata: [
-        ...localRows.map((row) => [signedPct(row.local_return_pct), signedNum(row.local_pnl), signedPct((focusToday?.previous_value ?? 0) > 0 ? row.local_pnl / (focusToday?.previous_value ?? 1) : 0)]),
-        [signedPct(focusToday?.local_return ?? 0), signedNum(focusToday?.local_pnl ?? 0), signedPct(focusToday?.local_return ?? 0)],
-        [signedPct(focusToday?.fx_impact_return ?? 0), signedNum(focusToday?.fx_pnl ?? 0), signedPct(focusToday?.fx_impact_return ?? 0)],
-        [signedPct(focusToday?.portfolio_return ?? 0), signedNum(focusToday?.portfolio_pnl ?? 0), signedPct(focusToday?.portfolio_return ?? 0)],
-      ],
-    };
+    return [
+      ...localRows.map((row) => ({
+        label: row.symbol,
+        delta: ((focusToday?.previous_value ?? 0) > 0 ? row.local_pnl / (focusToday?.previous_value ?? 1) : 0) * 100,
+        displayValue: signedPct((focusToday?.previous_value ?? 0) > 0 ? row.local_pnl / (focusToday?.previous_value ?? 1) : 0),
+        localReturnLabel: signedPct(row.local_return_pct),
+        pnlLabel: `${signedNum(row.local_pnl)} EUR`,
+      })),
+      {
+        label: "Local subtotal",
+        delta: (focusToday?.local_return ?? 0) * 100,
+        displayValue: signedPct(focusToday?.local_return ?? 0),
+        localReturnLabel: signedPct(focusToday?.local_return ?? 0),
+        pnlLabel: `${signedNum(focusToday?.local_pnl ?? 0)} EUR`,
+        isTotal: true,
+      },
+      {
+        label: "FX translation",
+        delta: (focusToday?.fx_impact_return ?? 0) * 100,
+        displayValue: signedPct(focusToday?.fx_impact_return ?? 0),
+        pnlLabel: `${signedNum(focusToday?.fx_pnl ?? 0)} EUR`,
+      },
+      {
+        label: "EUR total",
+        delta: (focusToday?.portfolio_return ?? 0) * 100,
+        displayValue: signedPct(focusToday?.portfolio_return ?? 0),
+        pnlLabel: `${signedNum(focusToday?.portfolio_pnl ?? 0)} EUR`,
+        isTotal: true,
+      },
+    ];
   }, [focusImpactRows, focusToday]);
   const dashboardWaterfall = useMemo(() => {
     const localRows = windowImpactRows.filter((row) => Math.abs(row.local_pnl_base) >= 0.01);
-    return {
-      x: [
-        ...localRows.map((row) => row.symbol),
-        "Local subtotal",
-        "FX translation",
-        "EUR total",
-      ],
-      y: [
-        ...localRows.map((row) => row.local_contribution_pct * 100),
-        (windowImpact?.total_local_return ?? 0) * 100,
-        (currencyImpact?.total_fx_impact_return ?? 0) * 100,
-        (currencyImpact?.total_return ?? 0) * 100,
-      ],
-      measure: [
-        ...localRows.map(() => "relative" as const),
-        "total" as const,
-        "relative" as const,
-        "total" as const,
-      ],
-      customdata: [
-        ...localRows.map((row) => [signedPct(row.local_return_pct), signedNum(row.local_pnl_base), signedPct(row.local_contribution_pct)]),
-        [signedPct(windowImpact?.total_local_return ?? 0), signedNum(windowImpact?.total_local_pnl_base ?? 0), signedPct(windowImpact?.total_local_return ?? 0)],
-        [signedPct(currencyImpact?.total_fx_impact_return ?? 0), signedNum(currencyImpact?.total_fx_pnl_base ?? 0), signedPct(currencyImpact?.total_fx_impact_return ?? 0)],
-        [signedPct(currencyImpact?.total_return ?? 0), signedNum(currencyImpact?.total_pnl_base ?? 0), signedPct(currencyImpact?.total_return ?? 0)],
-      ],
-    };
+    return [
+      ...localRows.map((row) => ({
+        label: row.symbol,
+        delta: row.local_contribution_pct * 100,
+        displayValue: signedPct(row.local_contribution_pct),
+        localReturnLabel: signedPct(row.local_return_pct),
+        pnlLabel: `${signedNum(row.local_pnl_base)} EUR`,
+      })),
+      {
+        label: "Local subtotal",
+        delta: (windowImpact?.total_local_return ?? 0) * 100,
+        displayValue: signedPct(windowImpact?.total_local_return ?? 0),
+        localReturnLabel: signedPct(windowImpact?.total_local_return ?? 0),
+        pnlLabel: `${signedNum(windowImpact?.total_local_pnl_base ?? 0)} EUR`,
+        isTotal: true,
+      },
+      {
+        label: "FX translation",
+        delta: (currencyImpact?.total_fx_impact_return ?? 0) * 100,
+        displayValue: signedPct(currencyImpact?.total_fx_impact_return ?? 0),
+        pnlLabel: `${signedNum(currencyImpact?.total_fx_pnl_base ?? 0)} EUR`,
+      },
+      {
+        label: "EUR total",
+        delta: (currencyImpact?.total_return ?? 0) * 100,
+        displayValue: signedPct(currencyImpact?.total_return ?? 0),
+        pnlLabel: `${signedNum(currencyImpact?.total_pnl_base ?? 0)} EUR`,
+        isTotal: true,
+      },
+    ];
   }, [currencyImpact, windowImpact, windowImpactRows]);
   const focusTopMover = focusImpactRows[0] ?? null;
   const focusWorstMover = [...focusRows].sort((a, b) => a.contribution_pct - b.contribution_pct)[0] ?? null;
@@ -600,20 +635,6 @@ export default function App() {
         }
       : null,
   ].filter(Boolean) as Array<{ value: string; label: string; color: string; dash: "dot" | "dash"; y: number }>;
-
-  const plotBaseLayout = {
-    paper_bgcolor: "rgba(0,0,0,0)",
-    plot_bgcolor: "rgba(0,0,0,0)",
-    font: { family: "Manrope, sans-serif", color: "#0f172a" },
-    margin: { l: 52, r: 24, t: 30, b: 40 },
-    hoverlabel: { bgcolor: "#0f172a", bordercolor: "#cbd5e1", font: { color: "#f8fafc" } },
-  } as const;
-
-  function enableCharts(): void {
-    startTransition(() => {
-      setChartsEnabled(true);
-    });
-  }
 
   return (
     <div className="app-shell">
@@ -775,72 +796,28 @@ export default function App() {
                 <h2>Portfolio vs {benchmarkSymbol} in local return through the session</h2>
               </div>
             </div>
-            <PlotSurface chartsEnabled={chartsEnabled} height={340} onEnable={enableCharts}>
-              <Plot
-                style={{ width: "100%", height: 340 }}
-                data={[
-                {
-                  x: focusSeries.map((row) => row.timestamp),
-                  y: focusSeries.map((row) => row.portfolio_return * 100),
-                  type: "scatter",
-                  mode: "lines",
-                  name: "Portfolio local",
-                  line: { color: "#2563eb", width: 3 },
-                },
-                {
-                  x: focusSeries.map((row) => row.timestamp),
-                  y: focusSeries.map((row) => row.benchmark_return * 100),
-                  type: "scatter",
-                  mode: "lines",
-                  name: `${benchmarkSymbol} local`,
-                  line: { color: "#0f766e", width: 2.5 },
-                },
-                {
-                  x: focusMarkers.map((row) => row.timestamp),
-                  y: focusMarkers.map((row) => row.portfolio_return * 100),
-                  type: "scatter",
-                  mode: "markers",
-                  name: "Trades",
-                  marker: {
-                    size: 11,
-                    color: focusMarkers.map((row) => (row.action === "BUY" ? "#22c55e" : "#f43f5e")),
-                    symbol: focusMarkers.map((row) => (row.action === "BUY" ? "triangle-up" : "triangle-down")),
-                    line: { color: "#ffffff", width: 1.5 },
-                  },
-                  text: focusMarkers.map((row) => `${row.action} ${row.symbol} ${num(row.quantity)} @ ${num(row.price)}`),
-                  hovertemplate: "%{text}<br>%{x}<br>Portfolio local %{y:.2f}%<extra></extra>",
-                },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                  xaxis: { gridcolor: "#f1f5f9" },
-                  legend: { orientation: "h", x: 0, y: 1.08 },
-                  shapes: focusOpenMarkers.map((marker) => ({
-                    type: "line",
-                    x0: marker.value,
-                    x1: marker.value,
-                    y0: 0,
-                    y1: 1,
-                    yref: "paper",
-                    line: { color: marker.color, dash: marker.dash, width: 2 },
-                  })),
-                  annotations: focusOpenMarkers.map((marker) => ({
-                    x: marker.value,
-                    y: marker.y,
-                    yref: "paper",
-                    text: marker.label,
-                    showarrow: false,
-                    xanchor: "left",
-                    bgcolor: "#ffffff",
-                    bordercolor: marker.color,
-                    borderpad: 4,
-                    font: { color: marker.color, size: 11 },
-                  })),
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
-            </PlotSurface>
+            <MultiLineChart
+              height={340}
+              data={focusSeries.map((row) => ({
+                timestamp: row.timestamp,
+                portfolio: row.portfolio_return * 100,
+                benchmark: row.benchmark_return * 100,
+              }))}
+              xKey="timestamp"
+              lines={[
+                { key: "portfolio", name: "Portfolio local", color: "#2563eb", strokeWidth: 3 },
+                { key: "benchmark", name: `${benchmarkSymbol} local`, color: "#0f766e", strokeWidth: 2.5 },
+              ]}
+              yTickFormatter={(value) => `${value.toFixed(1)}%`}
+              xTickFormatter={formatShortTime}
+              tooltipFormatter={(key, value) => `${key === "portfolio" ? "Portfolio" : benchmarkSymbol} ${value.toFixed(2)}%`}
+              referenceLines={focusOpenMarkers.map((marker) => ({
+                x: marker.value,
+                label: marker.label,
+                color: marker.color,
+                dash: marker.dash === "dot" ? "2 4" : "6 4",
+              }))}
+            />
           </article>
 
           <article className="panel panel-inner focus-section-gap">
@@ -855,41 +832,7 @@ export default function App() {
               <span className="status-pill">Bars show contribution to performance, labels show local return</span>
               <span className="status-pill">Hover keeps P&amp;L in EUR</span>
             </div>
-            <PlotSurface chartsEnabled={chartsEnabled} height={380} onEnable={enableCharts}>
-              <Plot
-                style={{ width: "100%", height: 380 }}
-                data={[
-                {
-                  type: "waterfall",
-                  orientation: "v",
-                  x: focusWaterfall.x,
-                  y: focusWaterfall.y,
-                  measure: focusWaterfall.measure,
-                  connector: { line: { color: "#cbd5e1" } },
-                  increasing: { marker: { color: "#2563eb" } },
-                  decreasing: { marker: { color: "#f43f5e" } },
-                  totals: { marker: { color: "#0f172a" } },
-                  customdata: focusWaterfall.customdata,
-                  text: focusWaterfall.customdata.map((row) => row[0]),
-                  textposition: "outside",
-                  hovertemplate: "%{x}<br>Contribution %{customdata[2]}<br>Local return %{customdata[0]}<br>P&L %{customdata[1]} EUR<extra></extra>",
-                },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  margin: { l: 60, r: 20, t: 24, b: 64 },
-                  yaxis: {
-                    title: { text: "Contribution to return" },
-                    ticksuffix: "%",
-                    gridcolor: "#e5e7eb",
-                    zerolinecolor: "#cbd5e1",
-                  },
-                  xaxis: { tickangle: -18 },
-                  showlegend: false,
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
-            </PlotSurface>
+            <WaterfallChart height={380} points={focusWaterfall} yAxisLabel="Contribution to return" />
           </article>
 
           <div className="table-wrap">
@@ -1026,14 +969,6 @@ export default function App() {
               {(loading || boundsLoading) ? "Refreshing" : error ? "Load issue" : "Data loaded"}
             </span>
             {error ? <span className="status-pill is-error">{error}</span> : null}
-            <span className={`status-pill ${chartsEnabled ? "is-positive" : ""}`}>
-              {chartsEnabled ? "Charts loaded" : "Charts deferred for fast load"}
-            </span>
-            {!chartsEnabled ? (
-              <button type="button" className="button" onClick={enableCharts}>
-                Load charts
-              </button>
-            ) : null}
             {!error && metrics && benchmarkMetrics ? (
               <>
                 <span className={`status-pill ${deltaClass(twrGap)}`}>TWR gap {signedPct(twrGap)}</span>
@@ -1061,37 +996,22 @@ export default function App() {
               </div>
               <div className="panel-badge">{account} vs {benchmarkSymbol} · {start || "..."} to {end || "..."}</div>
             </div>
-          <PlotSurface chartsEnabled={chartsEnabled} height={420} onEnable={enableCharts}>
-            <Plot
-              style={{ width: "100%", height: 420 }}
-              data={[
-              {
-                x: cumulativePortfolio.map((r) => r.date),
-                y: cumulativePortfolio.map((r) => r.cumulative),
-                type: "scatter",
-                mode: "lines",
-                name: `${account} cumulative`,
-                line: { color: "#2563eb", width: 3 },
-              },
-              {
-                x: cumulativeBenchmark.map((r) => r.date),
-                y: cumulativeBenchmark.map((r) => r.cumulative),
-                type: "scatter",
-                mode: "lines",
-                name: `${benchmarkSymbol} cumulative`,
-                line: { color: "#0f766e", width: 2.5 },
-                visible: benchmarkEnabled ? true : "legendonly",
-              },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                legend: { orientation: "h", x: 0, y: 1.08 },
-                yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                xaxis: { gridcolor: "#f1f5f9" },
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
-          </PlotSurface>
+          <MultiLineChart
+            height={420}
+            data={cumulativePortfolio.map((row, index) => ({
+              date: row.date,
+              portfolio: row.cumulative,
+              benchmark: cumulativeBenchmark[index]?.cumulative ?? null,
+            }))}
+            xKey="date"
+            lines={[
+              { key: "portfolio", name: `${account} cumulative`, color: "#2563eb", strokeWidth: 3 },
+              ...(benchmarkEnabled ? [{ key: "benchmark", name: `${benchmarkSymbol} cumulative`, color: "#0f766e", strokeWidth: 2.5 }] : []),
+            ]}
+            xTickFormatter={formatShortDate}
+            yTickFormatter={(value) => `${value.toFixed(1)}%`}
+            tooltipFormatter={(_, value) => `${value.toFixed(2)}%`}
+          />
         </section>
 
         <section className="dashboard-grid">
@@ -1103,19 +1023,13 @@ export default function App() {
               </div>
               <div className="panel-badge">Daily weights by symbol</div>
             </div>
-            <PlotSurface chartsEnabled={chartsEnabled} height={360} onEnable={enableCharts}>
-              <Plot
-                style={{ width: "100%", height: 360 }}
-                data={compositionTraces}
-                layout={{
-                  ...plotBaseLayout,
-                  yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                  xaxis: { gridcolor: "#f1f5f9" },
-                  legend: { orientation: "h", x: 0, y: 1.08 },
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
-            </PlotSurface>
+            <StackedAreaWeightsChart
+              height={360}
+              data={compositionAreaData}
+              keys={compositionKeys}
+              xKey="date"
+              xTickFormatter={formatShortDate}
+            />
           </article>
 
           <article className="panel">
@@ -1126,50 +1040,16 @@ export default function App() {
               </div>
             </div>
             <div className="donut-grid">
-              <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
-                <Plot
-                  style={{ width: "100%", height: 320 }}
-                  data={[
-                  {
-                    labels: startAllocation.map((row) => row.symbol),
-                    values: startAllocation.map((row) => row.weight * 100),
-                    type: "pie",
-                    hole: 0.62,
-                    sort: false,
-                    textinfo: "label+percent",
-                  },
-                  ]}
-                  layout={{
-                    ...plotBaseLayout,
-                    showlegend: false,
-                    margin: { l: 10, r: 10, t: 30, b: 10 },
-                    annotations: [{ text: "Start", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
-                  }}
-                  config={{ responsive: true, displaylogo: false }}
-                />
-              </PlotSurface>
-              <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
-                <Plot
-                  style={{ width: "100%", height: 320 }}
-                  data={[
-                  {
-                    labels: endAllocation.map((row) => row.symbol),
-                    values: endAllocation.map((row) => row.weight * 100),
-                    type: "pie",
-                    hole: 0.62,
-                    sort: false,
-                    textinfo: "label+percent",
-                  },
-                  ]}
-                  layout={{
-                    ...plotBaseLayout,
-                    showlegend: false,
-                    margin: { l: 10, r: 10, t: 30, b: 10 },
-                    annotations: [{ text: "End", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
-                  }}
-                  config={{ responsive: true, displaylogo: false }}
-                />
-              </PlotSurface>
+              <DonutChart
+                height={320}
+                rows={startAllocation.map((row) => ({ label: row.symbol, value: row.weight * 100 }))}
+                centerLabel="Start"
+              />
+              <DonutChart
+                height={320}
+                rows={endAllocation.map((row) => ({ label: row.symbol, value: row.weight * 100 }))}
+                centerLabel="End"
+              />
             </div>
           </article>
         </section>
@@ -1182,39 +1062,22 @@ export default function App() {
                 <h2>Drawdown overlay</h2>
               </div>
             </div>
-            <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
-              <Plot
-                style={{ width: "100%", height: 320 }}
-                data={[
-                {
-                  x: series?.rows.map((r) => r.date) ?? [],
-                  y: series?.rows.map((r) => r.drawdown * 100) ?? [],
-                  type: "scatter",
-                  mode: "lines",
-                  fill: "tozeroy",
-                  line: { color: "#ef4444", width: 2.5 },
-                  fillcolor: "rgba(239, 68, 68, 0.12)",
-                  name: `${account} drawdown`,
-                },
-                {
-                  x: benchmarkSeries?.rows.map((r) => r.date) ?? [],
-                  y: benchmarkSeries?.rows.map((r) => r.drawdown * 100) ?? [],
-                  type: "scatter",
-                  mode: "lines",
-                  line: { color: "#f59e0b", width: 2 },
-                  name: `${benchmarkSymbol} drawdown`,
-                  visible: benchmarkEnabled ? true : "legendonly",
-                },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  yaxis: { ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                  xaxis: { gridcolor: "#f1f5f9" },
-                  legend: { orientation: "h", x: 0, y: 1.08 },
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
-            </PlotSurface>
+            <MultiLineChart
+              height={320}
+              data={(series?.rows ?? []).map((row, index) => ({
+                date: row.date,
+                portfolio: row.drawdown * 100,
+                benchmark: benchmarkSeries?.rows[index]?.drawdown !== undefined ? benchmarkSeries.rows[index].drawdown * 100 : null,
+              }))}
+              xKey="date"
+              lines={[
+                { key: "portfolio", name: `${account} drawdown`, color: "#ef4444", strokeWidth: 2.5 },
+                ...(benchmarkEnabled ? [{ key: "benchmark", name: `${benchmarkSymbol} drawdown`, color: "#f59e0b", strokeWidth: 2 }] : []),
+              ]}
+              xTickFormatter={formatShortDate}
+              yTickFormatter={(value) => `${value.toFixed(1)}%`}
+              tooltipFormatter={(_, value) => `${value.toFixed(2)}%`}
+            />
           </article>
 
           <article className="panel">
@@ -1224,37 +1087,22 @@ export default function App() {
                 <h2>Rolling Sharpe (63d)</h2>
               </div>
             </div>
-            <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
-              <Plot
-                style={{ width: "100%", height: 320 }}
-                data={[
-                {
-                  x: metrics?.rolling_sharpe.map((r) => r.date) ?? [],
-                  y: metrics?.rolling_sharpe.map((r) => r.value) ?? [],
-                  type: "scatter",
-                  mode: "lines",
-                  line: { color: "#0f766e", width: 2.5 },
-                  name: `${account} rolling Sharpe`,
-                },
-                {
-                  x: benchmarkMetrics?.rolling_sharpe.map((r) => r.date) ?? [],
-                  y: benchmarkMetrics?.rolling_sharpe.map((r) => r.value) ?? [],
-                  type: "scatter",
-                  mode: "lines",
-                  line: { color: "#2563eb", width: 2.2 },
-                  name: `${benchmarkSymbol} rolling Sharpe`,
-                  visible: benchmarkEnabled ? true : "legendonly",
-                },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  yaxis: { gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                  xaxis: { gridcolor: "#f1f5f9" },
-                  legend: { orientation: "h", x: 0, y: 1.08 },
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
-            </PlotSurface>
+            <MultiLineChart
+              height={320}
+              data={(metrics?.rolling_sharpe ?? []).map((row, index) => ({
+                date: row.date,
+                portfolio: row.value,
+                benchmark: benchmarkMetrics?.rolling_sharpe[index]?.value ?? null,
+              }))}
+              xKey="date"
+              lines={[
+                { key: "portfolio", name: `${account} rolling Sharpe`, color: "#0f766e", strokeWidth: 2.5 },
+                ...(benchmarkEnabled ? [{ key: "benchmark", name: `${benchmarkSymbol} rolling Sharpe`, color: "#2563eb", strokeWidth: 2.2 }] : []),
+              ]}
+              xTickFormatter={formatShortDate}
+              yTickFormatter={(value) => value.toFixed(2)}
+              tooltipFormatter={(_, value) => value.toFixed(2)}
+            />
           </article>
         </section>
 
@@ -1273,36 +1121,7 @@ export default function App() {
             <span className="status-pill">Labels show local return per stock</span>
             <span className="status-pill">Hover keeps P&amp;L in EUR</span>
           </div>
-          <PlotSurface chartsEnabled={chartsEnabled} height={360} onEnable={enableCharts}>
-            <Plot
-              style={{ width: "100%", height: 360 }}
-              data={[
-              {
-                type: "waterfall",
-                orientation: "v",
-                x: dashboardWaterfall.x,
-                y: dashboardWaterfall.y,
-                measure: dashboardWaterfall.measure,
-                connector: { line: { color: "#cbd5e1" } },
-                increasing: { marker: { color: "#2563eb" } },
-                decreasing: { marker: { color: "#f43f5e" } },
-                totals: { marker: { color: "#0f172a" } },
-                customdata: dashboardWaterfall.customdata,
-                text: dashboardWaterfall.customdata.map((row) => row[0]),
-                textposition: "outside",
-                hovertemplate: "%{x}<br>Contribution %{customdata[2]}<br>Local return %{customdata[0]}<br>P&L %{customdata[1]} EUR<extra></extra>",
-              },
-              ]}
-              layout={{
-                ...plotBaseLayout,
-                margin: { l: 60, r: 20, t: 24, b: 64 },
-                yaxis: { title: { text: "Contribution to return" }, ticksuffix: "%", gridcolor: "#e5e7eb", zerolinecolor: "#cbd5e1" },
-                xaxis: { tickangle: -16 },
-                showlegend: false,
-              }}
-              config={{ responsive: true, displaylogo: false }}
-            />
-          </PlotSurface>
+          <WaterfallChart height={360} points={dashboardWaterfall} yAxisLabel="Contribution to return" />
         </section>
 
         <section className="panel">
@@ -1490,50 +1309,16 @@ export default function App() {
           </div>
 
           <div className="donut-grid">
-            <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
-              <Plot
-                style={{ width: "100%", height: 320 }}
-                data={[
-                {
-                  labels: startAllocation.map((row) => row.symbol),
-                  values: startAllocation.map((row) => row.value),
-                  type: "pie",
-                  hole: 0.62,
-                  sort: false,
-                  textinfo: "label+percent",
-                },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  showlegend: false,
-                  margin: { l: 10, r: 10, t: 30, b: 10 },
-                  annotations: [{ text: "Entry mix", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
-            </PlotSurface>
-            <PlotSurface chartsEnabled={chartsEnabled} height={320} onEnable={enableCharts}>
-              <Plot
-                style={{ width: "100%", height: 320 }}
-                data={[
-                {
-                  labels: endAllocation.map((row) => row.symbol),
-                  values: endAllocation.map((row) => row.value),
-                  type: "pie",
-                  hole: 0.62,
-                  sort: false,
-                  textinfo: "label+percent",
-                },
-                ]}
-                layout={{
-                  ...plotBaseLayout,
-                  showlegend: false,
-                  margin: { l: 10, r: 10, t: 30, b: 10 },
-                  annotations: [{ text: "Current mix", x: 0.5, y: 0.5, showarrow: false, font: { size: 18, color: "#0f172a" } }],
-                }}
-                config={{ responsive: true, displaylogo: false }}
-              />
-            </PlotSurface>
+            <DonutChart
+              height={320}
+              rows={startAllocation.map((row) => ({ label: row.symbol, value: row.value }))}
+              centerLabel="Entry mix"
+            />
+            <DonutChart
+              height={320}
+              rows={endAllocation.map((row) => ({ label: row.symbol, value: row.value }))}
+              centerLabel="Current mix"
+            />
           </div>
         </section>
         </>
