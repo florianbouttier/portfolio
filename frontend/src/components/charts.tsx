@@ -217,8 +217,8 @@ export function WaterfallChart(props: {
   let running = 0;
   const data = points.map((point) => {
     const next = point.isTotal ? point.delta : running + point.delta;
-    const base = point.isTotal ? 0 : Math.min(running, next);
-    const size = Math.abs((point.isTotal ? point.delta : point.delta));
+    const base = point.isTotal ? Math.min(0, point.delta) : Math.min(running, next);
+    const size = Math.abs(point.delta);
     const resolved = {
       ...point,
       base,
@@ -259,19 +259,28 @@ export function WaterfallChart(props: {
               position="top"
               offset={10}
               content={(props) => {
-                const { x, y, width, value, index } = props;
-                if (typeof x !== "number" || typeof y !== "number" || typeof width !== "number" || typeof index !== "number") {
+                const { x, y, width, height: barHeight, value, index } = props;
+                if (
+                  typeof x !== "number" ||
+                  typeof y !== "number" ||
+                  typeof width !== "number" ||
+                  typeof barHeight !== "number" ||
+                  typeof index !== "number"
+                ) {
                   return null;
                 }
                 const row = data[index];
                 if (!row || typeof value !== "number" || value < 0.02) {
                   return null;
                 }
+                const isNegative = row.delta < 0;
+                const primaryY = isNegative ? y + barHeight + 16 : y - 18;
+                const secondaryY = isNegative ? y + barHeight + 30 : y - 4;
                 return (
                   <g>
                     <text
                       x={x + width / 2}
-                      y={y - 18}
+                      y={primaryY}
                       textAnchor="middle"
                       fill="#0f172a"
                       fontSize={12}
@@ -282,7 +291,7 @@ export function WaterfallChart(props: {
                     {row.localReturnLabel ? (
                       <text
                         x={x + width / 2}
-                        y={y - 4}
+                        y={secondaryY}
                         textAnchor="middle"
                         fill="#64748b"
                         fontSize={11}
