@@ -28,7 +28,7 @@ import type {
   WindowImpactResponse,
   ValueBreakdownRow,
 } from "./types";
-import { DonutChart, MultiLineChart, StackedAreaWeightsChart, WaterfallChart } from "./components/charts";
+import { MultiLineChart, StackedAreaWeightsChart, WaterfallChart } from "./components/charts";
 import { downloadCsv } from "./utils/csv";
 
 function formatPctMagnitude(value: number): string {
@@ -162,6 +162,14 @@ function buildCompositionAreaRows(rows: PortfolioCompositionResponse["rows"]): A
 function formatShortDate(value: string): string {
   return new Intl.DateTimeFormat("fr-FR", {
     month: "short",
+    day: "2-digit",
+  }).format(new Date(value));
+}
+
+function formatLongDate(value: string): string {
+  return new Intl.DateTimeFormat("fr-FR", {
+    year: "numeric",
+    month: "long",
     day: "2-digit",
   }).format(new Date(value));
 }
@@ -522,8 +530,6 @@ export default function App() {
   const resizedPositions = (changes?.rows ?? []).filter((row) => row.status === "INCREASED" || row.status === "DECREASED");
   const cashMix = nativeBreakdown(summary?.cash_rows ?? []);
   const positionsMix = nativeBreakdown(summary?.positions_rows ?? []);
-  const startAllocation = composition?.start_snapshot ?? [];
-  const endAllocation = composition?.end_snapshot ?? [];
   const currencyRows = currencyImpact?.rows ?? [];
   const windowImpactRows = windowImpact?.rows ?? [];
   const focusRows = focusToday?.rows ?? [];
@@ -534,6 +540,9 @@ export default function App() {
   const todayInput = formatDateInput(new Date());
   const focusSelectedDate = focusToday?.focus_date ?? focusDate;
   const focusReplayMode = focusSelectedDate < todayInput;
+  const dashboardBaselineNote = start
+    ? `Daily series is close-to-close. ${formatLongDate(start)} is the baseline close, so the line starts at 0.00% on that date.`
+    : "Daily series is close-to-close.";
   const focusImpactRows = useMemo(
     () => [...focusRows].sort((a, b) => Math.abs(b.contribution_pct) - Math.abs(a.contribution_pct)),
     [focusRows]
@@ -992,10 +1001,13 @@ export default function App() {
             <div className="panel-head">
               <div>
                 <span className="panel-kicker">Overview</span>
-                <h2>Cumulative local return, cash flows neutralized</h2>
+                <h2>Cumulative local return, daily close-to-close</h2>
               </div>
               <div className="panel-badge">{account} vs {benchmarkSymbol} · {start || "..."} to {end || "..."}</div>
             </div>
+          <div className="focus-impact-note">
+            <span className="status-pill">{dashboardBaselineNote}</span>
+          </div>
           <MultiLineChart
             height={420}
             data={cumulativePortfolio.map((row, index) => ({
@@ -1014,96 +1026,46 @@ export default function App() {
           />
         </section>
 
-        <section className="dashboard-grid">
-          <article className="panel">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Composition</span>
-                <h2>Portfolio weights over time</h2>
-              </div>
-              <div className="panel-badge">Daily weights by symbol</div>
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <span className="panel-kicker">Composition</span>
+              <h2>Portfolio weights over time</h2>
             </div>
-            <StackedAreaWeightsChart
-              height={360}
-              data={compositionAreaData}
-              keys={compositionKeys}
-              xKey="date"
-              xTickFormatter={formatShortDate}
-            />
-          </article>
-
-          <article className="panel">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Allocation</span>
-                <h2>Start vs end mix</h2>
-              </div>
-            </div>
-            <div className="donut-grid">
-              <DonutChart
-                height={320}
-                rows={startAllocation.map((row) => ({ label: row.symbol, value: row.weight * 100 }))}
-                centerLabel="Start"
-              />
-              <DonutChart
-                height={320}
-                rows={endAllocation.map((row) => ({ label: row.symbol, value: row.weight * 100 }))}
-                centerLabel="End"
-              />
-            </div>
-          </article>
+            <div className="panel-badge">Daily weights by symbol</div>
+          </div>
+          <StackedAreaWeightsChart
+            height={360}
+            data={compositionAreaData}
+            keys={compositionKeys}
+            xKey="date"
+            xTickFormatter={formatShortDate}
+          />
         </section>
 
-        <section className="dashboard-grid">
-          <article className="panel">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Risk</span>
-                <h2>Drawdown overlay</h2>
-              </div>
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <span className="panel-kicker">Risk</span>
+              <h2>Drawdown overlay</h2>
             </div>
-            <MultiLineChart
-              height={320}
-              data={(series?.rows ?? []).map((row, index) => ({
-                date: row.date,
-                portfolio: row.drawdown * 100,
-                benchmark: benchmarkSeries?.rows[index]?.drawdown !== undefined ? benchmarkSeries.rows[index].drawdown * 100 : null,
-              }))}
-              xKey="date"
-              lines={[
-                { key: "portfolio", name: `${account} drawdown`, color: "#ef4444", strokeWidth: 2.5 },
-                ...(benchmarkEnabled ? [{ key: "benchmark", name: `${benchmarkSymbol} drawdown`, color: "#f59e0b", strokeWidth: 2 }] : []),
-              ]}
-              xTickFormatter={formatShortDate}
-              yTickFormatter={(value) => `${value.toFixed(1)}%`}
-              tooltipFormatter={(_, value) => `${value.toFixed(2)}%`}
-            />
-          </article>
-
-          <article className="panel">
-            <div className="panel-head">
-              <div>
-                <span className="panel-kicker">Stability</span>
-                <h2>Rolling Sharpe (63d)</h2>
-              </div>
-            </div>
-            <MultiLineChart
-              height={320}
-              data={(metrics?.rolling_sharpe ?? []).map((row, index) => ({
-                date: row.date,
-                portfolio: row.value,
-                benchmark: benchmarkMetrics?.rolling_sharpe[index]?.value ?? null,
-              }))}
-              xKey="date"
-              lines={[
-                { key: "portfolio", name: `${account} rolling Sharpe`, color: "#0f766e", strokeWidth: 2.5 },
-                ...(benchmarkEnabled ? [{ key: "benchmark", name: `${benchmarkSymbol} rolling Sharpe`, color: "#2563eb", strokeWidth: 2.2 }] : []),
-              ]}
-              xTickFormatter={formatShortDate}
-              yTickFormatter={(value) => value.toFixed(2)}
-              tooltipFormatter={(_, value) => value.toFixed(2)}
-            />
-          </article>
+          </div>
+          <MultiLineChart
+            height={320}
+            data={(series?.rows ?? []).map((row, index) => ({
+              date: row.date,
+              portfolio: row.drawdown * 100,
+              benchmark: benchmarkSeries?.rows[index]?.drawdown !== undefined ? benchmarkSeries.rows[index].drawdown * 100 : null,
+            }))}
+            xKey="date"
+            lines={[
+              { key: "portfolio", name: `${account} drawdown`, color: "#ef4444", strokeWidth: 2.5 },
+              ...(benchmarkEnabled ? [{ key: "benchmark", name: `${benchmarkSymbol} drawdown`, color: "#f59e0b", strokeWidth: 2 }] : []),
+            ]}
+            xTickFormatter={formatShortDate}
+            yTickFormatter={(value) => `${value.toFixed(1)}%`}
+            tooltipFormatter={(_, value) => `${value.toFixed(2)}%`}
+          />
         </section>
 
         <section className="panel">
@@ -1297,30 +1259,6 @@ export default function App() {
           </div>
         </section>
 
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <span className="panel-kicker">Allocation snapshots</span>
-              <h2>Current vs entry mix</h2>
-            </div>
-            <button type="button" className="button" onClick={() => downloadCsv(`composition_${account}.csv`, composition?.rows ?? [])}>
-              Export CSV
-            </button>
-          </div>
-
-          <div className="donut-grid">
-            <DonutChart
-              height={320}
-              rows={startAllocation.map((row) => ({ label: row.symbol, value: row.value }))}
-              centerLabel="Entry mix"
-            />
-            <DonutChart
-              height={320}
-              rows={endAllocation.map((row) => ({ label: row.symbol, value: row.value }))}
-              centerLabel="Current mix"
-            />
-          </div>
-        </section>
         </>
         ) : null}
       </main>

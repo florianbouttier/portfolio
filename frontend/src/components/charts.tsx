@@ -6,6 +6,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Legend,
   Line,
   LineChart,
@@ -232,7 +233,7 @@ export function WaterfallChart(props: {
   return (
     <div style={{ width: "100%", height }}>
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 28, right: 20, bottom: 28, left: 8 }}>
+        <BarChart data={data} margin={{ top: 48, right: 20, bottom: 28, left: 8 }}>
           <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
           <XAxis dataKey="label" tick={{ fill: "#334155", fontSize: 12 }} interval={0} angle={-16} textAnchor="end" height={60} />
           <YAxis tick={{ fill: "#334155", fontSize: 12 }} tickFormatter={(value) => `${value.toFixed(1)}%`} width={64} label={yAxisLabel ? { value: yAxisLabel, angle: -90, position: "insideLeft", fill: "#334155" } : undefined} />
@@ -253,6 +254,46 @@ export function WaterfallChart(props: {
             {data.map((entry) => (
               <Cell key={entry.label} fill={entry.color} />
             ))}
+            <LabelList
+              dataKey="size"
+              position="top"
+              offset={10}
+              content={(props) => {
+                const { x, y, width, value, index } = props;
+                if (typeof x !== "number" || typeof y !== "number" || typeof width !== "number" || typeof index !== "number") {
+                  return null;
+                }
+                const row = data[index];
+                if (!row || typeof value !== "number" || value < 0.02) {
+                  return null;
+                }
+                return (
+                  <g>
+                    <text
+                      x={x + width / 2}
+                      y={y - 18}
+                      textAnchor="middle"
+                      fill="#0f172a"
+                      fontSize={12}
+                      fontWeight={700}
+                    >
+                      {row.displayValue}
+                    </text>
+                    {row.localReturnLabel ? (
+                      <text
+                        x={x + width / 2}
+                        y={y - 4}
+                        textAnchor="middle"
+                        fill="#64748b"
+                        fontSize={11}
+                      >
+                        {row.localReturnLabel}
+                      </text>
+                    ) : null}
+                  </g>
+                );
+              }}
+            />
           </Bar>
         </BarChart>
       </ResponsiveContainer>
