@@ -1,5 +1,6 @@
 .venv/
 .env
+.env.prod
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -14,4 +15,5 @@ data/parquet/*.parquet
 data/parquet/legacy/
 data/ibkr/flex_statement_*.xml
 .tools/
+logs/
 .DS_Store

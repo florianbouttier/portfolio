@@ -73,3 +73,94 @@ make run
 make expose
 make stop
 ```
+
+## Production on a Mac mini
+
+This repo can run in a durable way on a Mac mini without opening ports on your router:
+
+- build the frontend once with `npm run build`
+- serve the built frontend directly from FastAPI
+- expose the local app with a Cloudflare named tunnel
+- run backend + tunnel automatically with macOS `launchd`
+
+### What you need
+
+- a domain name, ideally managed in Cloudflare DNS
+- a Mac mini that stays powered on
+- `cloudflared` installed locally with `make install-cloudflared`
+
+### One-time setup
+
+1. Install dependencies:
+
+   ```bash
+   make install
+   ```
+
+2. Build the frontend bundle:
+
+   ```bash
+   make prod-build
+   ```
+
+3. Create a Cloudflare named tunnel in the dashboard.
+
+4. Add a public hostname such as `portfolio.example.com` pointing to:
+
+   ```text
+   http://127.0.0.1:8001
+   ```
+
+5. Copy the production env template and paste the tunnel token from Cloudflare:
+
+   ```bash
+   cp .env.prod.example .env.prod
+   ```
+
+6. Install the macOS launch agents:
+
+   ```bash
+   make prod-install-launchd
+   ```
+
+7. Enable the services now:
+
+   ```bash
+   make prod-enable
+   ```
+
+### Daily operation
+
+- Update frontend/backend after a code change:
+
+  ```bash
+  make prod-build
+  make prod-enable
+  ```
+
+- Run the backend in foreground for debugging:
+
+  ```bash
+  make prod-backend
+  ```
+
+- Run the tunnel in foreground for debugging:
+
+  ```bash
+  make prod-tunnel
+  ```
+
+- Stop the auto-start services:
+
+  ```bash
+  make prod-disable
+  ```
+
+### Important macOS note
+
+The generated setup uses user `LaunchAgents`, so the Mac mini should auto-login after reboot if you want the app to come back by itself after a restart.
+
+### Smoke checks
+
+- Local health check: [http://127.0.0.1:8001/health](http://127.0.0.1:8001/health)
+- Tunnel health check: `https://portfolio.example.com/api/health`

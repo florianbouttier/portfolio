@@ -15,7 +15,7 @@ include .env
 export
 endif
 
-.PHONY: install setup backend-install frontend-install ingest test run stop backend frontend allocate ibkr-sync ibkr-live expose install-cloudflared
+.PHONY: install setup backend-install frontend-install ingest test run stop backend frontend allocate ibkr-sync ibkr-live expose install-cloudflared prod-build prod-backend prod-tunnel prod-install-launchd prod-enable prod-disable
 
 install: setup
 
@@ -54,6 +54,24 @@ install-cloudflared:
 
 expose:
 	@PATH="$(abspath .tools/cloudflared):$$PATH" FRONTEND_PORT=$(FRONTEND_PORT) ./scripts/expose_quick_tunnel.sh
+
+prod-build:
+	@./scripts/prod_build.sh
+
+prod-backend:
+	@./scripts/prod_run_backend.sh
+
+prod-tunnel:
+	@./scripts/prod_run_tunnel.sh
+
+prod-install-launchd:
+	@./scripts/install_launch_agents.sh
+
+prod-enable:
+	@./scripts/load_launch_agents.sh
+
+prod-disable:
+	@./scripts/unload_launch_agents.sh
 
 allocate:
 	cd backend && ../$(VENV)/bin/python scripts/portfolio_allocation.py --amount 1000 --currency EUR --symbols AAPL,MSFT,NVDA
