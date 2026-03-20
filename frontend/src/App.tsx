@@ -150,9 +150,12 @@ function nativeBreakdown(rows: ValueBreakdownRow[]): string {
 }
 
 function buildCompositionAreaRows(rows: PortfolioCompositionResponse["rows"]): Array<Record<string, string | number>> {
+  const symbols = Array.from(new Set(rows.map((row) => row.symbol))).sort((a, b) => a.localeCompare(b));
   const byDate = new Map<string, Record<string, string | number>>();
   for (const row of rows) {
-    const current = byDate.get(row.date) ?? { date: row.date };
+    const current =
+      byDate.get(row.date) ??
+      Object.fromEntries([["date", row.date], ...symbols.map((symbol) => [symbol, 0])]);
     current[row.symbol] = row.weight * 100;
     byDate.set(row.date, current);
   }
@@ -280,7 +283,7 @@ export default function App() {
         setSummary(summaryResponse);
       } catch (err) {
         if (!canceled) {
-          setError(err instanceof Error ? err.message : "Unable to load account bounds");
+          setDashboardError(err instanceof Error ? err.message : "Unable to load account bounds");
           setStart("");
           setEnd("");
           setSummary(null);
@@ -355,7 +358,12 @@ export default function App() {
           }).then((value) => {
             if (!canceled) setWindowImpact(value);
           }),
-          fetchHoldings({ account, date: end }).then((value) => {
+          fetchHoldings({
+            account,
+            date: end,
+            includeSymbols,
+            excludeSymbols,
+          }).then((value) => {
             if (!canceled) setHoldings(value);
           }),
           fetchPortfolioChanges({

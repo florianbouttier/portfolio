@@ -170,13 +170,24 @@ def get_currency_impact(
 def get_holdings(
     account: str = Query(default="CTO"),
     date_value: date | None = Query(default=None, alias="date"),
+    include_symbols: Annotated[list[str] | None, Query()] = None,
+    exclude_symbols: Annotated[list[str] | None, Query()] = None,
 ) -> HoldingsResponse:
     account = account.upper()
     if date_value is None:
-        base_series = engine.portfolio_series(account=account)
+        base_series = engine.portfolio_series(
+            account=account,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
         if not base_series.is_empty():
             date_value = base_series.select(pl.col("date").max()).item()
-    holdings = engine.holdings(account=account, as_of=date_value)
+    holdings = engine.holdings(
+        account=account,
+        as_of=date_value,
+        include_symbols=include_symbols,
+        exclude_symbols=exclude_symbols,
+    )
     if holdings.is_empty():
         target = date_value or date.today()
         return HoldingsResponse(account=account, date=target, rows=[])

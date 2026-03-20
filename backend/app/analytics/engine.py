@@ -1487,8 +1487,18 @@ class AnalyticsEngine:
             "rows": rows,
         }
 
-    def holdings(self, account: str, as_of: date | None = None) -> pl.DataFrame:
-        series = self.portfolio_series(account)
+    def holdings(
+        self,
+        account: str,
+        as_of: date | None = None,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> pl.DataFrame:
+        series = self.portfolio_series(
+            account,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
         if series.is_empty():
             return pl.DataFrame({
                 "symbol": [],
@@ -1504,15 +1514,13 @@ class AnalyticsEngine:
 
         target_date = as_of or series.select(pl.col("date").max()).item()
         tx = self._investable_transactions(account)
-        holdings_window = self._window_from_data(account, None, target_date)
-
-        symbols = (
-            tx.filter((pl.col("quantity_delta") != 0) & (pl.col("date") <= pl.lit(target_date)))
-            .select("symbol")
-            .unique()
-            .get_column("symbol")
-            .to_list()
+        symbols = self._selected_symbols(
+            account,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+            end=target_date,
         )
+        holdings_window = self._window_from_data(account, None, target_date)
         if not symbols:
             return pl.DataFrame({
                 "symbol": [],
@@ -1535,7 +1543,7 @@ class AnalyticsEngine:
         ):
             latest_holdings = (
                 positions_latest.lazy()
-                .filter(pl.col("quantity") > 0)
+                .filter((pl.col("quantity") > 0) & pl.col("symbol").is_in(symbols))
                 .select(["symbol", "quantity", pl.col("mark_price").alias("close"), pl.col("market_value").alias("value")])
                 .sort("value", descending=True)
                 .collect()

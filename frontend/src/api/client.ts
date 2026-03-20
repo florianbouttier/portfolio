@@ -161,9 +161,15 @@ export async function fetchCurrencyImpact(params: {
 export async function fetchHoldings(params: {
   account: string;
   date?: string;
+  includeSymbols?: string[];
+  excludeSymbols?: string[];
 }): Promise<HoldingsResponse> {
-  const query = toQuery({ account: params.account, date: params.date });
-  return request<HoldingsResponse>(`/portfolio/holdings?${query}`);
+  const query = new URLSearchParams();
+  query.append("account", params.account);
+  if (params.date) query.append("date", params.date);
+  params.includeSymbols?.forEach((s) => query.append("include_symbols", s));
+  params.excludeSymbols?.forEach((s) => query.append("exclude_symbols", s));
+  return request<HoldingsResponse>(`/portfolio/holdings?${query.toString()}`);
 }
 
 export async function fetchAttribution(params: {
