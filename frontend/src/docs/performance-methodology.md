@@ -35,21 +35,25 @@ L'objectif est que les graphes, tableaux et waterfall racontent maintenant la me
 
 La serie portefeuille est calculee en close-to-close.
 
-Pour un jour `t` :
+Pour un jour $t$ :
 
-```text
-daily_return_t =
-  (value_t - value_t-1 - flow_adjust_t + internal_flow_t)
-  / value_t-1
-```
+$$
+\mathrm{daily\_return}_t
+=
+\frac{
+value_t - value_{t-1} - \mathrm{flow\_adjust}_t + \mathrm{internal\_flow}_t
+}{
+value_{t-1}
+}
+$$
 
 Avec :
 
-- `value_t` : valeur de marche du sleeve selectionne a la cloture de `t`
-- `flow_adjust_t` :
-  - portefeuille complet : `external_flow`
-  - selection de symboles : `trade_flow` des titres selectionnes
-- `internal_flow_t` : dividendes, frais, taxes et frais de trade
+- $value_t$ : valeur de marche du sleeve selectionne a la cloture de $t$
+- $\mathrm{flow\_adjust}_t$ :
+  - portefeuille complet : $\mathrm{external\_flow}_t$
+  - selection de symboles : $\mathrm{trade\_flow}_t$ des titres selectionnes
+- $\mathrm{internal\_flow}_t$ : dividendes, frais, taxes et frais de trade
 
 Interpretation :
 
@@ -78,34 +82,51 @@ La decomposition de fenetre repose maintenant sur un panel commun journalier par
 
 Pour chaque symbole et chaque jour :
 
-```text
-local_numerator_local =
-  value_local_t
-  - value_local_t-1
-  - trade_flow_local_t
-  + internal_flow_local_t
-```
+$$
+\mathrm{local\_numerator\_local}_t
+=
+value^{\mathrm{local}}_t
+- value^{\mathrm{local}}_{t-1}
+- \mathrm{trade\_flow}^{\mathrm{local}}_t
++ \mathrm{internal\_flow}^{\mathrm{local}}_t
+$$
 
 Puis :
 
-```text
-local_step_pnl_base = local_numerator_local * fx_t-1
+$$
+\mathrm{local\_step\_pnl}^{\mathrm{base}}_t
+=
+\mathrm{local\_numerator\_local}_t \times fx_{t-1}
+$$
 
-fx_step_pnl_base =
-  (value_local_t - trade_flow_local_t + internal_flow_local_t)
-  * (fx_t - fx_t-1)
-```
+$$
+\mathrm{fx\_step\_pnl}^{\mathrm{base}}_t
+=
+\left(
+value^{\mathrm{local}}_t
+- \mathrm{trade\_flow}^{\mathrm{local}}_t
++ \mathrm{internal\_flow}^{\mathrm{local}}_t
+\right)
+\times
+\left(
+fx_t - fx_{t-1}
+\right)
+$$
 
 Enfin :
 
-```text
-total_step_pnl_base = local_step_pnl_base + fx_step_pnl_base
-```
+$$
+\mathrm{total\_step\_pnl}^{\mathrm{base}}_t
+=
+\mathrm{local\_step\_pnl}^{\mathrm{base}}_t
++
+\mathrm{fx\_step\_pnl}^{\mathrm{base}}_t
+$$
 
 Ces trois proprietes sont voulues :
 
-- la somme des `local_step_pnl_base` par symbole redonne exactement le `local subtotal`
-- la somme des `fx_step_pnl_base` par devise redonne exactement l'effet FX
+- la somme des $\mathrm{local\_step\_pnl}^{\mathrm{base}}$ par symbole redonne exactement le `local subtotal`
+- la somme des $\mathrm{fx\_step\_pnl}^{\mathrm{base}}$ par devise redonne exactement l'effet FX
 - `local subtotal + FX = EUR total`
 
 ## Pourquoi un titre peut apparaitre en cours de periode sans avoir vendu l'ancien
@@ -139,7 +160,7 @@ Elle peut venir de :
 Point important :
 
 - un titre achete en cours de fenetre peut maintenant apparaitre dans le `window impact`
-- meme si sa `start_value_base` a la date de debut etait `0`
+- meme si sa $\mathrm{start\_value}^{\mathrm{base}}$ a la date de debut etait `0`
 - sa contribution vient des jours suivants, pas d'un faux rendement cree le jour d'achat
 
 ### Vente
@@ -225,7 +246,7 @@ Ordre de lecture :
 
 Important :
 
-- une ligne a `start_value_base = 0` peut quand meme contribuer si elle a ete achetee pendant la fenetre
+- une ligne a $\mathrm{start\_value}^{\mathrm{base}} = 0$ peut quand meme contribuer si elle a ete achetee pendant la fenetre
 - c'est normal et voulu
 
 ### Currency detail

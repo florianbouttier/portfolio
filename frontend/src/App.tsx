@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import rehypeKatex from "rehype-katex";
 import ReactMarkdown from "react-markdown";
+import remarkMath from "remark-math";
 
 import {
   fetchCurrencyImpact,
@@ -245,7 +247,9 @@ function DocumentationView() {
         <p>Cette page explique exactement ce que mesurent les widgets du dashboard et comment les achats, ventes, dividendes, frais et reinvestissements sont traites.</p>
       </div>
       <article className="docs-markdown">
-        <ReactMarkdown>{performanceMethodologyMarkdown}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
+          {performanceMethodologyMarkdown}
+        </ReactMarkdown>
       </article>
     </section>
   );
