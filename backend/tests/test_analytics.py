@@ -276,6 +276,108 @@ def test_window_impact_returns_symbol_level_local_contribution(isolated_env: Non
     assert payload["total_local_return"] == pytest.approx(0.2, rel=1e-9)
 
 
+def test_window_impact_keeps_mid_window_buys_and_reconciles_currency_impact(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 1), date(2024, 1, 2)],
+            "account": ["CTO", "CTO", "CTO"],
+            "symbol": ["", "AAA", "BBB"],
+            "action": ["DEPOSIT", "BUY", "BUY"],
+            "quantity": [0.0, 10.0, 10.0],
+            "price": [0.0, 10.0, 5.0],
+            "currency": ["USD", "USD", "USD"],
+            "fees": [0.0, 0.0, 0.0],
+            "fx_rate": [1.0, 1.0, 1.0],
+            "amount": [200.0, None, None],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    prices = pl.DataFrame(
+        {
+            "date": [
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+            ],
+            "symbol": ["AAA", "AAA", "AAA", "BBB", "BBB", "BBB", "USDEUR=X", "USDEUR=X", "USDEUR=X"],
+            "close": [10.0, 9.0, 8.0, 5.0, 5.0, 6.0, 0.9, 0.9, 0.9],
+            "currency": ["USD", "USD", "USD", "USD", "USD", "USD", "EUR", "EUR", "EUR"],
+        }
+    )
+    prices.write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    window_payload = engine.window_impact("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3), base_currency="EUR")
+    currency_payload = engine.currency_impact("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3), base_currency="EUR")
+
+    rows = {row["symbol"]: row for row in window_payload["rows"]}
+    assert set(rows) == {"AAA", "BBB"}
+    assert rows["AAA"]["local_pnl_base"] == pytest.approx(-18.0, rel=1e-9)
+    assert rows["BBB"]["start_value_base"] == pytest.approx(0.0, rel=1e-9)
+    assert rows["BBB"]["local_pnl_base"] == pytest.approx(9.0, rel=1e-9)
+    assert sum(float(row["local_pnl_base"]) for row in window_payload["rows"]) == pytest.approx(
+        window_payload["total_local_pnl_base"],
+        rel=1e-9,
+    )
+    assert window_payload["total_local_pnl_base"] == pytest.approx(currency_payload["total_local_pnl_base"], rel=1e-9)
+    assert window_payload["total_local_return"] == pytest.approx(-0.1, rel=1e-9)
+
+
+def test_portfolio_composition_reweights_when_new_symbol_is_bought_without_selling_existing_one(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 2)],
+            "account": ["CTO", "CTO"],
+            "symbol": ["AAA", "BBB"],
+            "action": ["BUY", "BUY"],
+            "quantity": [10.0, 5.0],
+            "price": [10.0, 20.0],
+            "currency": ["EUR", "EUR"],
+            "fees": [0.0, 0.0],
+            "fx_rate": [1.0, 1.0],
+            "amount": [None, None],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    prices = pl.DataFrame(
+        {
+            "date": [
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+            ],
+            "symbol": ["AAA", "AAA", "AAA", "BBB", "BBB", "BBB"],
+            "close": [10.0, 10.0, 10.0, 20.0, 20.0, 20.0],
+            "currency": ["EUR", "EUR", "EUR", "EUR", "EUR", "EUR"],
+        }
+    )
+    prices.write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    payload = engine.portfolio_composition("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3))
+
+    rows = payload["rows"]
+    day1 = [row for row in rows if row["date"] == date(2024, 1, 1)]
+    day3 = sorted((row for row in rows if row["date"] == date(2024, 1, 3)), key=lambda row: row["symbol"])
+
+    assert [row["symbol"] for row in day1] == ["AAA"]
+    assert day1[0]["weight"] == pytest.approx(1.0, rel=1e-9)
+    assert [row["symbol"] for row in day3] == ["AAA", "BBB"]
+    assert day3[0]["weight"] == pytest.approx(0.5, rel=1e-9)
+    assert day3[1]["weight"] == pytest.approx(0.5, rel=1e-9)
+
+
 def test_benchmark_series_has_values(isolated_env: None) -> None:
     engine = AnalyticsEngine()
     series = engine.benchmark_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))

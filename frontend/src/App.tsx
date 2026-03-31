@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import ReactMarkdown from "react-markdown";
 
 import {
   fetchCurrencyImpact,
@@ -29,6 +30,8 @@ import type {
   ValueBreakdownRow,
 } from "./types";
 import { MultiLineChart, StackedAreaWeightsChart, WaterfallChart } from "./components/charts";
+import performanceMethodologyMarkdown from "./docs/performance-methodology.md?raw";
+import { themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
 
 function formatPctMagnitude(value: number): string {
@@ -196,7 +199,7 @@ function MetricCompareCard(props: {
   const deltaFormatter = format === "pct" ? signedPct : signedNum;
 
   return (
-    <article className="metric-card">
+    <article className="metric-card bg-panel border border-border text-text-primary">
       <span className="metric-label">{label}</span>
       <div className="metric-compare-grid">
         <div>
@@ -224,7 +227,7 @@ function BalanceCard(props: {
 }) {
   const { label, eurValue, usdValue, note } = props;
   return (
-    <article className="balance-card">
+    <article className="balance-card bg-panel border border-border text-text-primary">
       <span className="metric-label">{label}</span>
       <strong>{money(eurValue, "EUR")}</strong>
       <div className="balance-secondary">{money(usdValue, "USD")}</div>
@@ -233,8 +236,23 @@ function BalanceCard(props: {
   );
 }
 
+function DocumentationView() {
+  return (
+    <section className="docs-view">
+      <div className="docs-header">
+        <span className="panel-kicker">Documentation</span>
+        <h2>Calcul des performances, decomposition locale/FX et cas de trades</h2>
+        <p>Cette page explique exactement ce que mesurent les widgets du dashboard et comment les achats, ventes, dividendes, frais et reinvestissements sont traites.</p>
+      </div>
+      <article className="docs-markdown">
+        <ReactMarkdown>{performanceMethodologyMarkdown}</ReactMarkdown>
+      </article>
+    </section>
+  );
+}
+
 export default function App() {
-  const [view, setView] = useState<"dashboard" | "focus">("dashboard");
+  const [view, setView] = useState<"dashboard" | "focus" | "docs">("dashboard");
   const [account, setAccount] = useState("CTO");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -319,87 +337,119 @@ export default function App() {
         setDashboardLoading(true);
         setDashboardError(null);
         const tasks = [
-          fetchPortfolioSeries({
-            account,
-            start,
-            end,
-            includeSymbols,
-            excludeSymbols,
-          }).then((value) => {
-            if (!canceled) setSeries(value);
-          }),
-          fetchPortfolioMetrics({
-            account,
-            start,
-            end,
-            benchmark: false,
-            includeSymbols,
-            excludeSymbols,
-          }).then((value) => {
-            if (!canceled) setMetrics(value);
-          }),
-          fetchCurrencyImpact({
-            account,
-            start,
-            end,
-            baseCurrency: "EUR",
-            includeSymbols,
-            excludeSymbols,
-          }).then((value) => {
-            if (!canceled) setCurrencyImpact(value);
-          }),
-          fetchWindowImpact({
-            account,
-            start,
-            end,
-            baseCurrency: "EUR",
-            includeSymbols,
-            excludeSymbols,
-          }).then((value) => {
-            if (!canceled) setWindowImpact(value);
-          }),
-          fetchHoldings({
-            account,
-            date: end,
-            includeSymbols,
-            excludeSymbols,
-          }).then((value) => {
-            if (!canceled) setHoldings(value);
-          }),
-          fetchPortfolioChanges({
-            account,
-            start,
-            end,
-            includeSymbols,
-            excludeSymbols,
-          }).then((value) => {
-            if (!canceled) setChanges(value);
-          }),
-          fetchPortfolioComposition({
-            account,
-            start,
-            end,
-            includeSymbols,
-            excludeSymbols,
-          }).then((value) => {
-            if (!canceled) setComposition(value);
-          }),
-          fetchPortfolioActivity({
-            account,
-            start,
-            end,
-            includeSymbols,
-            excludeSymbols,
-          }).then((value) => {
-            if (!canceled) setActivity(value);
-          }),
+          {
+            label: "series",
+            run: fetchPortfolioSeries({
+              account,
+              start,
+              end,
+              includeSymbols,
+              excludeSymbols,
+            }).then((value) => {
+              if (!canceled) setSeries(value);
+            }),
+          },
+          {
+            label: "metrics",
+            run: fetchPortfolioMetrics({
+              account,
+              start,
+              end,
+              benchmark: false,
+              includeSymbols,
+              excludeSymbols,
+            }).then((value) => {
+              if (!canceled) setMetrics(value);
+            }),
+          },
+          {
+            label: "currency impact",
+            run: fetchCurrencyImpact({
+              account,
+              start,
+              end,
+              baseCurrency: "EUR",
+              includeSymbols,
+              excludeSymbols,
+            }).then((value) => {
+              if (!canceled) setCurrencyImpact(value);
+            }),
+          },
+          {
+            label: "window impact",
+            run: fetchWindowImpact({
+              account,
+              start,
+              end,
+              baseCurrency: "EUR",
+              includeSymbols,
+              excludeSymbols,
+            }).then((value) => {
+              if (!canceled) setWindowImpact(value);
+            }),
+          },
+          {
+            label: "holdings",
+            run: fetchHoldings({
+              account,
+              date: end,
+              includeSymbols,
+              excludeSymbols,
+            }).then((value) => {
+              if (!canceled) setHoldings(value);
+            }),
+          },
+          {
+            label: "changes",
+            run: fetchPortfolioChanges({
+              account,
+              start,
+              end,
+              includeSymbols,
+              excludeSymbols,
+            }).then((value) => {
+              if (!canceled) setChanges(value);
+            }),
+          },
+          {
+            label: "composition",
+            run: fetchPortfolioComposition({
+              account,
+              start,
+              end,
+              includeSymbols,
+              excludeSymbols,
+            }).then((value) => {
+              if (!canceled) setComposition(value);
+            }),
+          },
+          {
+            label: "activity",
+            run: fetchPortfolioActivity({
+              account,
+              start,
+              end,
+              includeSymbols,
+              excludeSymbols,
+            }).then((value) => {
+              if (!canceled) setActivity(value);
+            }),
+          },
         ];
 
-        const results = await Promise.allSettled(tasks);
+        const results = await Promise.allSettled(tasks.map((task) => task.run));
         if (canceled) return;
-        const rejected = results.find((result) => result.status === "rejected");
-        if (rejected?.status === "rejected") {
-          throw rejected.reason;
+
+        const failed = results.flatMap((result, index) =>
+          result.status === "rejected" ? [tasks[index].label] : []
+        );
+
+        if (failed.length === tasks.length) {
+          throw new Error("Dashboard data unavailable");
+        }
+
+        if (failed.length > 0) {
+          setDashboardError(`Some widgets failed: ${failed.join(", ")}`);
         }
       } catch (err) {
         if (!canceled) {
@@ -628,7 +678,7 @@ export default function App() {
       ? {
           value: focusToday.premarket_open,
           label: `Pre-market ${formatParisTime(focusToday.premarket_open)} Paris`,
-          color: "#d97706",
+          color: themeColor.warning,
           dash: "dot" as const,
           y: 0.92,
         }
@@ -637,7 +687,7 @@ export default function App() {
       ? {
           value: focusToday.market_open,
           label: `Cash open ${formatParisTime(focusToday.market_open)} Paris`,
-          color: "#0f172a",
+          color: themeColor.textPrimary,
           dash: "dash" as const,
           y: 0.78,
         }
@@ -646,95 +696,122 @@ export default function App() {
       ? {
           value: focusToday.market_close,
           label: `Cash close ${formatParisTime(focusToday.market_close)} Paris`,
-          color: "#475569",
+          color: themeColor.textSecondary,
           dash: "dot" as const,
           y: 0.64,
         }
       : null,
   ].filter(Boolean) as Array<{ value: string; label: string; color: string; dash: "dot" | "dash"; y: number }>;
+  const pageTitle = "Portfolio monitoring";
+  const pageSubtitle = "Florian Bouttier";
+  const focusAccountNote = benchmarkEnabled ? `${benchmarkSymbol} overlay on` : "Benchmark overlay off";
+  const pageKicker = view === "dashboard" ? "Dashboard" : view === "focus" ? "Today focus" : "Documentation";
 
   return (
-    <div className="app-shell">
-      <div className="ambient ambient-left" />
-      <div className="ambient ambient-right" />
-
+    <div className="app-shell bg-background text-text-primary">
       <main className="page">
-        <header className="hero">
-          <div className="hero-copy">
-            <span className="eyebrow">Portfolio analytics</span>
-            <h1>Portfolio vs S&amp;P 500, cash neutralized.</h1>
-            <p>
-              Comparaison cumulative locale du portefeuille contre un SPY miroir, avec le FX isole a part dans la decomposition finale et le cash affiche separement sur la periode.
-            </p>
-          </div>
+        <div className="workspace-layout">
+          <aside className="workspace-sidebar">
+            <section className="sidebar-brand">
+              <span className="sidebar-kicker">Portfolio monitoring</span>
+              <h2>{pageSubtitle}</h2>
+            </section>
 
-          <div className="hero-board">
-            <div className="hero-kpi">
-              <span>Cumulative local return</span>
-              <strong>{signedPct(cumulativeReturn)}</strong>
-              <small>{account}, flow-adjusted, FX excluded</small>
-            </div>
-            <div className="hero-kpi">
-              <span>{benchmarkSymbol} local return</span>
-              <strong>{signedPct(benchmarkCumulativeReturn)}</strong>
-              <small>same trade timing, benchmark local currency</small>
-            </div>
-            <div className={`hero-kpi ${deltaClass(cumulativeGap)}`}>
-              <span>Local return gap</span>
-              <strong>{signedPct(cumulativeGap)}</strong>
-              <small>portfolio - benchmark, FX excluded</small>
-            </div>
-            <div className={`hero-kpi ${deltaClass(dashboardFxImpact)}`}>
-              <span>FX translation</span>
-              <strong>{signedPct(dashboardFxImpact)}</strong>
-              <small>{signedNum(currencyImpact?.total_fx_pnl_base ?? 0)} EUR on the selected window</small>
-            </div>
-          </div>
-        </header>
+            <nav className="sidebar-nav" aria-label="Main views">
+              <button
+                type="button"
+                className={`sidebar-tab ${view === "dashboard" ? "is-active" : ""}`}
+                onClick={() => setView("dashboard")}
+              >
+                Dashboard
+              </button>
+              <button
+                type="button"
+                className={`sidebar-tab ${view === "focus" ? "is-active" : ""}`}
+                onClick={() => setView("focus")}
+              >
+                Today Focus
+              </button>
+              <button
+                type="button"
+                className={`sidebar-tab ${view === "docs" ? "is-active" : ""}`}
+                onClick={() => setView("docs")}
+              >
+                Documentation
+              </button>
+            </nav>
 
-        <nav className="view-nav" aria-label="Main views">
-          <button
-            type="button"
-            className={`view-tab ${view === "dashboard" ? "is-active" : ""}`}
-            onClick={() => setView("dashboard")}
-          >
-            Dashboard
-          </button>
-          <button
-            type="button"
-            className={`view-tab ${view === "focus" ? "is-active" : ""}`}
-            onClick={() => setView("focus")}
-          >
-            Today Focus
-          </button>
-        </nav>
+            <article className="sidebar-card">
+              <span className="metric-label">Focus account</span>
+              <strong>{account}</strong>
+              <small>{focusAccountNote}</small>
+            </article>
+          </aside>
 
-        <section className="summary-strip">
-          <BalanceCard
-            label="Invested positions"
-            eurValue={summary?.positions_value_eur ?? 0}
-            usdValue={summary?.positions_value_usd ?? 0}
-            note={positionsMix}
-          />
-          <BalanceCard
-            label="Cash balance"
-            eurValue={summary?.cash_value_eur ?? 0}
-            usdValue={summary?.cash_value_usd ?? 0}
-            note={cashMix}
-          />
-          <BalanceCard
-            label="Total account value"
-            eurValue={summary?.total_value_eur ?? 0}
-            usdValue={summary?.total_value_usd ?? 0}
-            note={`Snapshot ${summary?.as_of ?? "..."}`}
-          />
-          <article className="balance-card balance-card-accent">
-            <span className="metric-label">Book snapshot date</span>
-            <strong>{summary?.as_of ?? "..."}</strong>
-            <div className="balance-secondary">Positions + cash inventory source</div>
-            <small>Live valuation refresh is handled separately from the book snapshot</small>
-          </article>
-        </section>
+          <div className="workspace-main">
+            <header className="page-header">
+              <div className="page-header-copy">
+                <span className="page-kicker">{pageKicker}</span>
+                <h1>{pageTitle}</h1>
+                <p>{pageSubtitle}</p>
+              </div>
+            </header>
+
+            {view === "dashboard" ? (
+            <section className="return-strip">
+                <div className="hero-kpi">
+                  <span>Portfolio return</span>
+                  <strong>{signedPct(cumulativeReturn)}</strong>
+                  <small>{account} · local return · FX excluded</small>
+                </div>
+                <div className="hero-kpi">
+                  <span>{benchmarkSymbol} return</span>
+                  <strong>{signedPct(benchmarkCumulativeReturn)}</strong>
+                  <small>same timing · benchmark local currency</small>
+                </div>
+                <div className={`hero-kpi ${deltaClass(cumulativeGap)}`}>
+                  <span>Excess return</span>
+                  <strong>{signedPct(cumulativeGap)}</strong>
+                  <small>portfolio - benchmark · FX excluded</small>
+                </div>
+                <div className={`hero-kpi ${deltaClass(dashboardFxImpact)}`}>
+                  <span>FX effect</span>
+                  <strong>{signedPct(dashboardFxImpact)}</strong>
+                  <small>{signedNum(currencyImpact?.total_fx_pnl_base ?? 0)} EUR on selected period</small>
+                </div>
+            </section>
+            ) : null}
+
+            {view !== "docs" ? (
+            <section className="summary-strip">
+              <BalanceCard
+                label="Invested positions"
+                eurValue={summary?.positions_value_eur ?? 0}
+                usdValue={summary?.positions_value_usd ?? 0}
+                note={positionsMix}
+              />
+              <BalanceCard
+                label="Cash balance"
+                eurValue={summary?.cash_value_eur ?? 0}
+                usdValue={summary?.cash_value_usd ?? 0}
+                note={cashMix}
+              />
+              <BalanceCard
+                label="Total account value"
+                eurValue={summary?.total_value_eur ?? 0}
+                usdValue={summary?.total_value_usd ?? 0}
+                note={`Snapshot ${summary?.as_of ?? "..."}`}
+              />
+              <article className="balance-card balance-card-accent">
+                <span className="metric-label">Book snapshot date</span>
+                <strong>{summary?.as_of ?? "..."}</strong>
+                <div className="balance-secondary">Positions + cash inventory source</div>
+                <small>Live valuation refresh is handled separately from the book snapshot</small>
+              </article>
+            </section>
+            ) : null}
+
+        {view === "docs" ? <DocumentationView /> : null}
 
         {view === "focus" ? (
         <section className="panel focus-panel">
@@ -822,8 +899,8 @@ export default function App() {
               }))}
               xKey="timestamp"
               lines={[
-                { key: "portfolio", name: "Portfolio local", color: "#2563eb", strokeWidth: 3 },
-                { key: "benchmark", name: `${benchmarkSymbol} local`, color: "#0f766e", strokeWidth: 2.5 },
+                { key: "portfolio", name: "Portfolio local", color: themeColor.chart1, strokeWidth: 3 },
+                { key: "benchmark", name: `${benchmarkSymbol} local`, color: themeColor.chart6, strokeWidth: 2.5 },
               ]}
               yTickFormatter={(value) => `${value.toFixed(1)}%`}
               xTickFormatter={formatShortTime}
@@ -1025,8 +1102,10 @@ export default function App() {
             }))}
             xKey="date"
             lines={[
-              { key: "portfolio", name: `${account} cumulative`, color: "#2563eb", strokeWidth: 3 },
-              ...(benchmarkEnabled ? [{ key: "benchmark", name: `${benchmarkSymbol} cumulative`, color: "#0f766e", strokeWidth: 2.5 }] : []),
+              { key: "portfolio", name: `${account} cumulative`, color: themeColor.chart1, strokeWidth: 3 },
+              ...(benchmarkEnabled
+                ? [{ key: "benchmark", name: `${benchmarkSymbol} cumulative`, color: themeColor.chart6, strokeWidth: 2.5 }]
+                : []),
             ]}
             xTickFormatter={formatShortDate}
             yTickFormatter={(value) => `${value.toFixed(1)}%`}
@@ -1067,8 +1146,10 @@ export default function App() {
             }))}
             xKey="date"
             lines={[
-              { key: "portfolio", name: `${account} drawdown`, color: "#ef4444", strokeWidth: 2.5 },
-              ...(benchmarkEnabled ? [{ key: "benchmark", name: `${benchmarkSymbol} drawdown`, color: "#f59e0b", strokeWidth: 2 }] : []),
+              { key: "portfolio", name: `${account} drawdown`, color: themeColor.error, strokeWidth: 2.5 },
+              ...(benchmarkEnabled
+                ? [{ key: "benchmark", name: `${benchmarkSymbol} drawdown`, color: themeColor.warning, strokeWidth: 2 }]
+                : []),
             ]}
             xTickFormatter={formatShortDate}
             yTickFormatter={(value) => `${value.toFixed(1)}%`}
@@ -1269,6 +1350,8 @@ export default function App() {
 
         </>
         ) : null}
+          </div>
+        </div>
       </main>
     </div>
   );
