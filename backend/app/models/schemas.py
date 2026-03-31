@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 class Account(str, Enum):
     PEA = "PEA"
     CTO = "CTO"
+    TOTAL = "TOTAL"
 
 
 class Action(str, Enum):

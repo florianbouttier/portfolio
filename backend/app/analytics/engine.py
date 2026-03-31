@@ -15,6 +15,7 @@ except Exception:  # noqa: BLE001
     yf = None
 
 from app.core.config import settings
+from app.services.account_symbols import market_symbol_candidates
 from app.services.live_valuation import _fx_rate as _live_fx_rate
 from app.services.portfolio_data import read_current_positions, read_transaction_ledger
 from app.services.price_loader import load_prices
@@ -211,18 +212,54 @@ class AnalyticsEngine:
             return pl.DataFrame({"date": [], "symbol": [], "close": []})
 
         if not rows:
-            return pl.DataFrame({"date": [], "symbol": [], "close": []})
-        return pl.from_dicts(rows).with_columns(
+            frame = pl.DataFrame({"date": [], "symbol": [], "close": []})
+        else:
+            frame = pl.from_dicts(rows).with_columns(
+                pl.col("date").cast(pl.Date),
+                pl.col("symbol").cast(pl.Utf8),
+                pl.col("close").cast(pl.Float64),
+            )
+
+        present = set(frame.get_column("symbol").to_list()) if not frame.is_empty() else set()
+        fallback_frames: list[pl.DataFrame] = []
+        for symbol in symbols:
+            if symbol in present:
+                continue
+            for candidate in market_symbol_candidates(symbol)[1:]:
+                candidate_frame = self._fetch_yfinance_history([candidate], start, end)
+                if candidate_frame.is_empty():
+                    continue
+                fallback_frames.append(candidate_frame.with_columns(pl.lit(symbol).alias("symbol")))
+                break
+
+        if fallback_frames:
+            frame = pl.concat([frame, *fallback_frames], how="vertical_relaxed") if not frame.is_empty() else pl.concat(
+                fallback_frames,
+                how="vertical_relaxed",
+            )
+
+        if frame.is_empty():
+            return frame
+        return frame.with_columns(
             pl.col("date").cast(pl.Date),
             pl.col("symbol").cast(pl.Utf8),
             pl.col("close").cast(pl.Float64),
         )
 
     def _fetch_yahoo_chart_history(self, symbol: str, start: date, end: date) -> pl.DataFrame:
+        return self._fetch_yahoo_chart_history_candidate(symbol, symbol, start, end)
+
+    def _fetch_yahoo_chart_history_candidate(
+        self,
+        requested_symbol: str,
+        fetch_symbol: str,
+        start: date,
+        end: date,
+    ) -> pl.DataFrame:
         start_dt = datetime.combine(start, datetime.min.time(), tzinfo=timezone.utc)
         end_dt = datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
         url = YAHOO_CHART_URL.format(
-            symbol=quote(symbol, safe=""),
+            symbol=quote(fetch_symbol, safe=""),
             period1=int(start_dt.timestamp()),
             period2=int(end_dt.timestamp()),
         )
@@ -231,10 +268,20 @@ class AnalyticsEngine:
             with urlopen(request, timeout=6) as response:  # nosec B310
                 payload = json.loads(response.read().decode("utf-8"))
         except Exception:
+            if requested_symbol == fetch_symbol:
+                for candidate in market_symbol_candidates(requested_symbol)[1:]:
+                    retry = self._fetch_yahoo_chart_history_candidate(requested_symbol, candidate, start, end)
+                    if not retry.is_empty():
+                        return retry
             return pl.DataFrame({"date": [], "symbol": [], "close": []})
 
         result = payload.get("chart", {}).get("result", [])
         if not result:
+            if requested_symbol == fetch_symbol:
+                for candidate in market_symbol_candidates(requested_symbol)[1:]:
+                    retry = self._fetch_yahoo_chart_history_candidate(requested_symbol, candidate, start, end)
+                    if not retry.is_empty():
+                        return retry
             return pl.DataFrame({"date": [], "symbol": [], "close": []})
 
         timestamps = result[0].get("timestamp", []) or []
@@ -248,7 +295,7 @@ class AnalyticsEngine:
             rows.append(
                 {
                     "date": datetime.fromtimestamp(int(ts), tz=timezone.utc).date(),
-                    "symbol": symbol,
+                    "symbol": requested_symbol,
                     "close": float(close),
                 }
             )
@@ -262,12 +309,25 @@ class AnalyticsEngine:
         )
 
     def _prices_for_symbols(self, symbols: list[str], start: date, end: date, account: str) -> pl.DataFrame:
+        symbol_alias_map: dict[str, str] = {}
+        candidate_symbols: list[str] = []
+        for symbol in symbols:
+            for candidate in market_symbol_candidates(symbol):
+                if candidate not in symbol_alias_map:
+                    symbol_alias_map[candidate] = symbol
+                    candidate_symbols.append(candidate)
+
         px = (
             self.prices.lazy()
             .filter(
-                (pl.col("symbol").is_in(symbols))
+                (pl.col("symbol").is_in(candidate_symbols))
                 & (pl.col("date") >= pl.lit(start))
                 & (pl.col("date") <= pl.lit(end))
+            )
+            .with_columns(
+                pl.col("symbol")
+                .replace_strict(symbol_alias_map, return_dtype=pl.Utf8)
+                .alias("symbol")
             )
             .select(["date", "symbol", "close"])
             .collect()

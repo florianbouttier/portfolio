@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import polars as pl
 
 from app.core.config import settings
+from app.services.account_symbols import market_symbol_candidates
 from app.services.portfolio_data import read_current_positions, read_positions_history, read_transaction_ledger
 
 try:
@@ -226,11 +227,15 @@ def _fetch_intraday_chart_payloads(symbols: list[str], start: datetime, end: dat
     frames: list[pl.DataFrame] = []
     meta_by_symbol: dict[str, dict[str, object]] = {}
     for symbol in symbols:
-        frame, meta = _fetch_intraday_chart_bundle_http(symbol, start, end)
-        if not frame.is_empty():
-            frames.append(frame)
-        if meta:
-            meta_by_symbol[symbol.upper()] = meta
+        for candidate in market_symbol_candidates(symbol):
+            frame, meta = _fetch_intraday_chart_bundle_http(candidate, start, end)
+            if frame.is_empty() and not meta:
+                continue
+            if not frame.is_empty():
+                frames.append(frame.with_columns(pl.lit(symbol.upper()).alias("symbol")))
+            if meta:
+                meta_by_symbol[symbol.upper()] = meta
+            break
     bars = pl.concat(frames, how="vertical_relaxed") if frames else _empty_intraday_chart()
     return bars, meta_by_symbol
 
@@ -318,59 +323,109 @@ def _fetch_last_prices(symbols: list[str]) -> dict[str, float]:
     if not symbols:
         return {}
 
+    canonical_symbols = [symbol.upper() for symbol in symbols]
+
     if yf is None:
         try:
-            return _fetch_last_prices_http(symbols)
+            prices = _fetch_last_prices_http(canonical_symbols)
         except Exception:  # noqa: BLE001
-            return _fetch_last_prices_stooq(symbols)
-
-    try:
-        data = yf.download(
-            tickers=symbols,
-            period="5d",
-            interval="1d",
-            auto_adjust=False,
-            threads=True,
-            progress=False,
-            group_by="ticker",
-        )
-    except Exception:  # noqa: BLE001
-        data = None
-
-    prices: dict[str, float] = {}
-
-    if data is not None and len(symbols) == 1:
-        symbol = symbols[0]
-        close_col = data.get("Close")
-        if close_col is not None:
-            close = close_col.dropna()
-            if not close.empty:
-                prices[symbol] = float(close.iloc[-1])
-        return prices
-
-    if data is not None and getattr(data.columns, "nlevels", 1) == 2:
-        for symbol in symbols:
-            try:
-                close = data[symbol]["Close"].dropna()
-            except Exception:  # noqa: BLE001
-                continue
-
-            if not close.empty:
-                prices[symbol] = float(close.iloc[-1])
-
-    missing = [s for s in symbols if s not in prices]
-    if missing:
+            prices = _fetch_last_prices_stooq(canonical_symbols)
+    else:
         try:
-            http_prices = _fetch_last_prices_http(missing)
+            data = yf.download(
+                tickers=canonical_symbols,
+                period="5d",
+                interval="1d",
+                auto_adjust=False,
+                threads=True,
+                progress=False,
+                group_by="ticker",
+            )
         except Exception:  # noqa: BLE001
-            http_prices = {}
-        prices.update(http_prices)
+            data = None
 
-    missing = [s for s in symbols if s not in prices]
-    if missing:
-        prices.update(_fetch_last_prices_stooq(missing))
+        prices: dict[str, float] = {}
 
-    return prices
+        if data is not None and len(canonical_symbols) == 1:
+            symbol = canonical_symbols[0]
+            close_col = data.get("Close")
+            if close_col is not None:
+                close = close_col.dropna()
+                if not close.empty:
+                    prices[symbol] = float(close.iloc[-1])
+
+        if data is not None and getattr(data.columns, "nlevels", 1) == 2:
+            for symbol in canonical_symbols:
+                try:
+                    close = data[symbol]["Close"].dropna()
+                except Exception:  # noqa: BLE001
+                    continue
+
+                if not close.empty:
+                    prices[symbol] = float(close.iloc[-1])
+
+        missing = [s for s in canonical_symbols if s not in prices]
+        if missing:
+            try:
+                http_prices = _fetch_last_prices_http(missing)
+            except Exception:  # noqa: BLE001
+                http_prices = {}
+            prices.update(http_prices)
+
+        missing = [s for s in canonical_symbols if s not in prices]
+        if missing:
+            prices.update(_fetch_last_prices_stooq(missing))
+
+    resolved = dict(prices)
+    for symbol in canonical_symbols:
+        if symbol in resolved:
+            continue
+        for candidate in market_symbol_candidates(symbol)[1:]:
+            candidate_prices = _fetch_last_prices([candidate])
+            candidate_price = candidate_prices.get(candidate)
+            if candidate_price is not None:
+                resolved[symbol] = candidate_price
+                break
+
+    return resolved
+
+
+def _fx_cache_file() -> Path:
+    return settings.data_dir / "cache" / "fx_rates.json"
+
+
+def _load_persisted_fx_rate(from_ccy: str, to_ccy: str) -> float | None:
+    cache_file = _fx_cache_file()
+    if not cache_file.exists():
+        return None
+    try:
+        payload = json.loads(cache_file.read_text())
+    except Exception:  # noqa: BLE001
+        return None
+
+    pair = f"{from_ccy.upper()}->{to_ccy.upper()}"
+    rate = payload.get(pair)
+    if isinstance(rate, (int, float)) and float(rate) > 0:
+        return float(rate)
+    return None
+
+
+def _persist_fx_rate(from_ccy: str, to_ccy: str, rate: float) -> None:
+    if rate <= 0:
+        return
+
+    cache_file = _fx_cache_file()
+    try:
+        payload = json.loads(cache_file.read_text()) if cache_file.exists() else {}
+    except Exception:  # noqa: BLE001
+        payload = {}
+
+    base = from_ccy.upper()
+    quote = to_ccy.upper()
+    payload[f"{base}->{quote}"] = float(rate)
+    payload[f"{quote}->{base}"] = 1.0 / float(rate)
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    cache_file.write_text(json.dumps(payload, indent=2, sort_keys=True))
 
 
 def _fx_rate_frankfurter(from_ccy: str, to_ccy: str) -> float:
@@ -401,6 +456,7 @@ def _fx_rate(from_ccy: str, to_ccy: str, cache: dict[tuple[str, str], float]) ->
         direct_prices = _fetch_last_prices([direct_symbol])
         rate = direct_prices[direct_symbol]
         cache[pair] = rate
+        _persist_fx_rate(base, quote, rate)
         return rate
     except Exception:  # noqa: BLE001
         try:
@@ -410,11 +466,20 @@ def _fx_rate(from_ccy: str, to_ccy: str, cache: dict[tuple[str, str], float]) ->
                 raise ValueError(f"Invalid FX price for {inverse_symbol}")
             rate = 1.0 / inv
             cache[pair] = rate
+            _persist_fx_rate(base, quote, rate)
             return rate
         except Exception:  # noqa: BLE001
-            rate = _fx_rate_frankfurter(base, quote)
-            cache[pair] = rate
-            return rate
+            try:
+                rate = _fx_rate_frankfurter(base, quote)
+                cache[pair] = rate
+                _persist_fx_rate(base, quote, rate)
+                return rate
+            except Exception:  # noqa: BLE001
+                persisted_rate = _load_persisted_fx_rate(base, quote)
+                if persisted_rate is not None:
+                    cache[pair] = persisted_rate
+                    return persisted_rate
+                raise
 
 
 def _select_quote_price(quote: dict[str, object]) -> tuple[float, str, datetime | None]:

@@ -512,6 +512,111 @@ def test_portfolio_empty_account_returns_zeros(isolated_env: None) -> None:
     assert series.select(pl.col("value").sum()).item() == 0.0
 
 
+def test_portfolio_series_pea_uses_paris_suffix_prices(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 1)],
+            "account": ["PEA", "PEA"],
+            "symbol": ["", "C50"],
+            "action": ["DEPOSIT", "BUY"],
+            "quantity": [0.0, 10.0],
+            "price": [0.0, 100.0],
+            "currency": ["EUR", "EUR"],
+            "fees": [0.0, 0.0],
+            "fx_rate": [1.0, 1.0],
+            "amount": [1000.0, None],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 3)],
+            "symbol": ["C50.PA", "C50.PA", "C50.PA"],
+            "close": [100.0, 110.0, 120.0],
+            "currency": ["EUR", "EUR", "EUR"],
+        }
+    ).write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    series = engine.portfolio_series("PEA", start=date(2024, 1, 1), end=date(2024, 1, 3))
+
+    assert series.filter(pl.col("date") == pl.lit(date(2024, 1, 2))).select("daily_return").item() == pytest.approx(0.1, rel=1e-9)
+    assert series.select(pl.col("value").last()).item() == pytest.approx(1200.0, rel=1e-9)
+
+
+def test_benchmark_series_pea_uses_paris_suffix_prices(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 1)],
+            "account": ["PEA", "PEA"],
+            "symbol": ["", "C50"],
+            "action": ["DEPOSIT", "BUY"],
+            "quantity": [0.0, 10.0],
+            "price": [0.0, 100.0],
+            "currency": ["EUR", "EUR"],
+            "fees": [0.0, 0.0],
+            "fx_rate": [1.0, 1.0],
+            "amount": [1000.0, None],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 3)],
+            "symbol": ["C50.PA", "C50.PA", "C50.PA"],
+            "close": [100.0, 110.0, 120.0],
+            "currency": ["EUR", "EUR", "EUR"],
+        }
+    ).write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    series = engine.benchmark_series("PEA", benchmark_symbol="C50", start=date(2024, 1, 1), end=date(2024, 1, 3))
+
+    assert series.filter(pl.col("date") == pl.lit(date(2024, 1, 2))).select("daily_return").item() == pytest.approx(0.1, rel=1e-9)
+    assert series.select(pl.col("value").last()).item() == pytest.approx(1200.0, rel=1e-9)
+
+
+def test_total_account_combines_cto_and_pea_series_and_holdings(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 1), date(2024, 1, 1), date(2024, 1, 1)],
+            "account": ["CTO", "CTO", "PEA", "PEA"],
+            "symbol": ["", "AAA", "", "BBB"],
+            "action": ["DEPOSIT", "BUY", "DEPOSIT", "BUY"],
+            "quantity": [0.0, 10.0, 0.0, 5.0],
+            "price": [0.0, 10.0, 0.0, 20.0],
+            "currency": ["EUR", "EUR", "EUR", "EUR"],
+            "fees": [0.0, 0.0, 0.0, 0.0],
+            "fx_rate": [1.0, 1.0, 1.0, 1.0],
+            "amount": [100.0, None, 100.0, None],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 1), date(2024, 1, 2)],
+            "symbol": ["AAA", "AAA", "BBB", "BBB"],
+            "close": [10.0, 11.0, 20.0, 22.0],
+            "currency": ["EUR", "EUR", "EUR", "EUR"],
+        }
+    ).write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    cto = engine.portfolio_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 2))
+    pea = engine.portfolio_series("PEA", start=date(2024, 1, 1), end=date(2024, 1, 2))
+    total = engine.portfolio_series("TOTAL", start=date(2024, 1, 1), end=date(2024, 1, 2))
+    holdings = engine.holdings("TOTAL", as_of=date(2024, 1, 2))
+
+    assert total.select(pl.col("value").last()).item() == pytest.approx(
+        cto.select(pl.col("value").last()).item() + pea.select(pl.col("value").last()).item(),
+        rel=1e-9,
+    )
+    assert {row["symbol"] for row in holdings.to_dicts()} == {"AAA", "BBB"}
+
+
 def test_portfolio_summary_returns_positions_and_cash_breakdown(
     isolated_env: None,
     monkeypatch: pytest.MonkeyPatch,

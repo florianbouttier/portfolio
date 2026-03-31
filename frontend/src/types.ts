@@ -1,4 +1,4 @@
-export type Account = "CTO" | "PEA";
+export type Account = "CTO" | "PEA" | "TOTAL";
 
 export interface SeriesPoint {
   date: string;

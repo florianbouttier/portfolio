@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.services.ingest import normalize_transactions
 from app.services.live_valuation import (
     _decompose_local_then_fx,
+    _fx_rate,
     current_holdings_from_transactions,
     live_portfolio_value,
     portfolio_focus_today,
@@ -51,6 +52,34 @@ def test_current_holdings_from_transactions(isolated_transactions: None) -> None
     rows = {r["symbol"]: r["quantity"] for r in holdings.to_dicts()}
     assert rows["AAPL"] == 8.0
     assert rows["MSFT"] == 1.0
+
+
+def test_current_holdings_from_transactions_total_combines_accounts(isolated_transactions: None) -> None:
+    extra = normalize_transactions(
+        pl.DataFrame(
+            {
+                "date": [date(2026, 1, 1)],
+                "account": ["PEA"],
+                "symbol": ["C50"],
+                "action": ["BUY"],
+                "quantity": [3.0],
+                "price": [100.0],
+                "currency": ["EUR"],
+                "fees": [0.0],
+                "fx_rate": [1.0],
+            }
+        )
+    )
+    pl.concat([pl.read_parquet(settings.transactions_parquet), extra], how="vertical_relaxed").write_parquet(
+        settings.transactions_parquet
+    )
+
+    holdings = current_holdings_from_transactions(account="TOTAL")
+    rows = {(row["account"], row["symbol"]): row["quantity"] for row in holdings.to_dicts()}
+
+    assert rows[("CTO", "AAPL")] == 8.0
+    assert rows[("CTO", "MSFT")] == 1.0
+    assert rows[("PEA", "C50")] == 3.0
 
 
 def test_live_portfolio_value_uses_fx(monkeypatch: pytest.MonkeyPatch, isolated_transactions: None) -> None:
@@ -206,6 +235,62 @@ def test_portfolio_focus_today_historical_replay_uses_selected_day_prices(
     assert payload["portfolio_return"] == pytest.approx(((8 * 110 * 0.96) / (8 * 100 * 0.95)) - 1.0)
 
 
+def test_portfolio_focus_today_pea_uses_paris_suffix_for_symbol_and_benchmark(
+    monkeypatch: pytest.MonkeyPatch,
+    isolated_transactions: None,
+) -> None:
+    positions = pl.DataFrame(
+        {
+            "date": [date(2026, 1, 3)],
+            "account": ["PEA"],
+            "account_id": ["U2"],
+            "symbol": ["C50"],
+            "quantity": [10.0],
+            "mark_price": [150.0],
+            "market_value": [1500.0],
+            "currency": ["EUR"],
+        }
+    )
+    positions.write_parquet(settings.positions_parquet)
+    positions.write_parquet(settings.positions_current_parquet)
+
+    ts = datetime(2026, 1, 3, 15, 0, tzinfo=timezone.utc)
+
+    def fake_bundle(symbol: str, start: datetime, end: datetime) -> tuple[pl.DataFrame, dict[str, object]]:
+        assert start < end
+        if symbol != "C50.PA":
+            return pl.DataFrame({"timestamp": [], "symbol": [], "close": []}), {}
+
+        bars = pl.DataFrame(
+            {
+                "timestamp": [ts],
+                "symbol": ["C50.PA"],
+                "close": [153.0],
+            }
+        ).with_columns(
+            pl.col("timestamp").cast(pl.Datetime(time_unit="us", time_zone="UTC")),
+            pl.col("symbol").cast(pl.Utf8),
+            pl.col("close").cast(pl.Float64),
+        )
+        meta = {"currency": "EUR", "previousClose": 150.0, "regularMarketPrice": 153.0, "regularMarketTime": 1760000000}
+        return bars, meta
+
+    monkeypatch.setattr("app.services.live_valuation._fetch_intraday_chart_bundle_http", fake_bundle)
+    monkeypatch.setattr("app.services.live_valuation._fetch_last_prices", lambda _symbols: {})
+
+    payload = portfolio_focus_today(
+        account="PEA",
+        benchmark_symbol="C50",
+        base_currency="EUR",
+        focus_date=date(2026, 1, 3),
+    )
+
+    assert payload["rows"][0]["symbol"] == "C50"
+    assert payload["rows"][0]["current_price"] == pytest.approx(153.0)
+    assert payload["rows"][0]["local_return_pct"] == pytest.approx(0.02)
+    assert payload["benchmark_local_return"] == pytest.approx(0.02)
+
+
 def test_decompose_local_then_fx_is_exact() -> None:
     result = _decompose_local_then_fx(
         quantity=10.0,
@@ -220,3 +305,21 @@ def test_decompose_local_then_fx_is_exact() -> None:
     assert result["fx_pnl"] == pytest.approx(110.0)
     assert result["pnl"] == pytest.approx(200.0)
     assert result["current_value"] == pytest.approx(1100.0)
+
+
+def test_fx_rate_falls_back_to_persisted_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / "fx_rates.json").write_text('{"USD->EUR": 0.92, "EUR->USD": 1.0869565217}')
+
+    def fail_fetch(_symbols: list[str]) -> dict[str, float]:
+        raise ValueError("offline")
+
+    def fail_frankfurter(_from: str, _to: str) -> float:
+        raise ValueError("offline")
+
+    monkeypatch.setattr("app.services.live_valuation._fetch_last_prices", fail_fetch)
+    monkeypatch.setattr("app.services.live_valuation._fx_rate_frankfurter", fail_frankfurter)
+
+    assert _fx_rate("USD", "EUR", {}) == pytest.approx(0.92)

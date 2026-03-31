@@ -5,6 +5,7 @@ from datetime import date
 import polars as pl
 
 from app.core.config import settings
+from app.services.account_symbols import normalize_account_scope
 from app.services.ingest import TRANSACTION_SCHEMA
 from app.services.storage import read_parquet_or_empty
 
@@ -55,8 +56,9 @@ def read_transaction_ledger(account: str | None = None) -> pl.DataFrame:
     else:
         ledger = _concat_frames([manual, ibkr], TRANSACTION_SCHEMA)
 
-    if account and not ledger.is_empty():
-        ledger = ledger.filter(pl.col("account") == account.upper())
+    scope = normalize_account_scope(account)
+    if scope and not ledger.is_empty():
+        ledger = ledger.filter(pl.col("account") == scope)
 
     if ledger.is_empty():
         return pl.DataFrame(schema=TRANSACTION_SCHEMA)
@@ -66,8 +68,9 @@ def read_transaction_ledger(account: str | None = None) -> pl.DataFrame:
 
 def read_positions_history(account: str | None = None) -> pl.DataFrame:
     history = read_parquet_or_empty(settings.positions_parquet, POSITION_SCHEMA)
-    if account and not history.is_empty():
-        history = history.filter(pl.col("account") == account.upper())
+    scope = normalize_account_scope(account)
+    if scope and not history.is_empty():
+        history = history.filter(pl.col("account") == scope)
     if history.is_empty():
         return pl.DataFrame(schema=POSITION_SCHEMA)
     return history.sort(["account", "symbol", "date"])
@@ -100,8 +103,9 @@ def read_current_positions(account: str | None = None) -> pl.DataFrame:
     if current.is_empty():
         current = build_current_positions_frame()
 
-    if account and not current.is_empty():
-        current = current.filter(pl.col("account") == account.upper())
+    scope = normalize_account_scope(account)
+    if scope and not current.is_empty():
+        current = current.filter(pl.col("account") == scope)
 
     if current.is_empty():
         return pl.DataFrame(schema=POSITION_SCHEMA)
@@ -182,8 +186,9 @@ def read_latest_position_diffs(account: str | None = None) -> pl.DataFrame:
         return pl.DataFrame(schema=POSITION_DIFF_SCHEMA)
 
     q = diffs.lazy()
-    if account:
-        q = q.filter(pl.col("account") == account.upper())
+    scope = normalize_account_scope(account)
+    if scope:
+        q = q.filter(pl.col("account") == scope)
 
     latest_dates = q.group_by("account").agg(pl.col("date").max().alias("date"))
     return (

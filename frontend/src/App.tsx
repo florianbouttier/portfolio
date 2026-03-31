@@ -18,6 +18,7 @@ import {
   fetchWindowImpact,
 } from "./api/client";
 import type {
+  Account,
   BenchmarkSeriesResponse,
   CurrencyImpactResponse,
   FocusTodayResponse,
@@ -35,6 +36,11 @@ import { MultiLineChart, StackedAreaWeightsChart, WaterfallChart } from "./compo
 import performanceMethodologyMarkdown from "./docs/performance-methodology.md?raw";
 import { themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
+
+function defaultBenchmarkForAccount(account: Account): string {
+  if (account === "PEA") return "C50.PA";
+  return "SPY";
+}
 
 function formatPctMagnitude(value: number): string {
   const scaled = value * 100;
@@ -257,12 +263,12 @@ function DocumentationView() {
 
 export default function App() {
   const [view, setView] = useState<"dashboard" | "focus" | "docs">("dashboard");
-  const [account, setAccount] = useState("CTO");
+  const [account, setAccount] = useState<Account>("CTO");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [focusDate, setFocusDate] = useState(formatDateInput(new Date()));
   const [benchmarkEnabled, setBenchmarkEnabled] = useState(true);
-  const [benchmarkSymbol, setBenchmarkSymbol] = useState("SPY");
+  const [benchmarkSymbol, setBenchmarkSymbol] = useState(defaultBenchmarkForAccount("CTO"));
   const [includeSymbolsRaw, setIncludeSymbolsRaw] = useState("");
   const [excludeSymbolsRaw, setExcludeSymbolsRaw] = useState("");
   const [dashboardLoading, setDashboardLoading] = useState(false);
@@ -327,6 +333,13 @@ export default function App() {
     return () => {
       canceled = true;
     };
+  }, [account]);
+
+  useEffect(() => {
+    setBenchmarkSymbol((current) => {
+      const knownDefaults = new Set(["SPY", "C50", "C50.PA"]);
+      return knownDefaults.has(current) ? defaultBenchmarkForAccount(account) : current;
+    });
   }, [account]);
 
   useEffect(() => {
@@ -1019,7 +1032,8 @@ export default function App() {
           <div className="control-grid">
             <label className="field">
               <span>Account</span>
-              <select value={account} onChange={(e) => setAccount(e.target.value)}>
+              <select value={account} onChange={(e) => setAccount(e.target.value as Account)}>
+                <option value="TOTAL">TOTAL (CTO + PEA)</option>
                 <option value="CTO">CTO</option>
                 <option value="PEA">PEA</option>
               </select>
