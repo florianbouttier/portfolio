@@ -37,10 +37,7 @@ import performanceMethodologyMarkdown from "./docs/performance-methodology.md?ra
 import { themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
 
-function defaultBenchmarkForAccount(account: Account): string {
-  if (account === "PEA") return "C50.PA";
-  return "SPY";
-}
+const DEFAULT_BENCHMARK_SYMBOL = "SPY";
 
 function formatPctMagnitude(value: number): string {
   const scaled = value * 100;
@@ -199,9 +196,10 @@ function MetricCompareCard(props: {
   label: string;
   portfolio: number;
   benchmark?: number;
+  benchmarkLabel?: string;
   format?: "pct" | "num";
 }) {
-  const { label, portfolio, benchmark = 0, format = "pct" } = props;
+  const { label, portfolio, benchmark = 0, benchmarkLabel = DEFAULT_BENCHMARK_SYMBOL, format = "pct" } = props;
   const delta = portfolio - benchmark;
   const formatter = format === "pct" ? pct : (value: number) => value.toFixed(2);
   const deltaFormatter = format === "pct" ? signedPct : signedNum;
@@ -215,7 +213,7 @@ function MetricCompareCard(props: {
           <strong>{formatter(portfolio)}</strong>
         </div>
         <div>
-          <span className="metric-caption">SPY</span>
+          <span className="metric-caption">{benchmarkLabel}</span>
           <strong>{formatter(benchmark)}</strong>
         </div>
         <div className={deltaClass(delta)}>
@@ -268,7 +266,7 @@ export default function App() {
   const [end, setEnd] = useState("");
   const [focusDate, setFocusDate] = useState(formatDateInput(new Date()));
   const [benchmarkEnabled, setBenchmarkEnabled] = useState(true);
-  const [benchmarkSymbol, setBenchmarkSymbol] = useState(defaultBenchmarkForAccount("CTO"));
+  const [benchmarkSymbol, setBenchmarkSymbol] = useState(DEFAULT_BENCHMARK_SYMBOL);
   const [includeSymbolsRaw, setIncludeSymbolsRaw] = useState("");
   const [excludeSymbolsRaw, setExcludeSymbolsRaw] = useState("");
   const [dashboardLoading, setDashboardLoading] = useState(false);
@@ -276,6 +274,7 @@ export default function App() {
   const [focusLoading, setFocusLoading] = useState(false);
   const [boundsLoading, setBoundsLoading] = useState(false);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const [benchmarkError, setBenchmarkError] = useState<string | null>(null);
   const [focusError, setFocusError] = useState<string | null>(null);
 
   const [series, setSeries] = useState<PortfolioSeriesResponse | null>(null);
@@ -324,22 +323,27 @@ export default function App() {
     }
 
     setDashboardError(null);
+    setBenchmarkError(null);
     setFocusError(null);
     setStart("");
     setEnd("");
     setSummary(null);
+    setSeries(null);
+    setBenchmarkSeries(null);
+    setMetrics(null);
+    setBenchmarkMetrics(null);
+    setCurrencyImpact(null);
+    setWindowImpact(null);
+    setHoldings(null);
+    setChanges(null);
+    setComposition(null);
+    setActivity(null);
+    setFocusToday(null);
     void loadBounds();
 
     return () => {
       canceled = true;
     };
-  }, [account]);
-
-  useEffect(() => {
-    setBenchmarkSymbol((current) => {
-      const knownDefaults = new Set(["SPY", "C50", "C50.PA"]);
-      return knownDefaults.has(current) ? defaultBenchmarkForAccount(account) : current;
-    });
   }, [account]);
 
   useEffect(() => {
@@ -483,7 +487,7 @@ export default function App() {
     return () => {
       canceled = true;
     };
-  }, [view, account, start, end, benchmarkEnabled, benchmarkSymbol, includeSymbols, excludeSymbols]);
+  }, [view, account, start, end, includeSymbols, excludeSymbols]);
 
   useEffect(() => {
     let canceled = false;
@@ -493,11 +497,15 @@ export default function App() {
       if (!benchmarkEnabled) {
         setBenchmarkSeries(null);
         setBenchmarkMetrics(null);
+        setBenchmarkError(null);
         return;
       }
 
       try {
         setBenchmarkLoading(true);
+        setBenchmarkError(null);
+        setBenchmarkSeries(null);
+        setBenchmarkMetrics(null);
         const [seriesResponse, metricsResponse] = await Promise.all([
           fetchBenchmarkSeries({
             account,
@@ -522,7 +530,7 @@ export default function App() {
         setBenchmarkMetrics(metricsResponse);
       } catch (err) {
         if (!canceled) {
-          setDashboardError(err instanceof Error ? err.message : "Unexpected error while loading benchmark data");
+          setBenchmarkError(err instanceof Error ? err.message : "Unexpected error while loading benchmark data");
           setBenchmarkSeries(null);
           setBenchmarkMetrics(null);
         }
@@ -589,6 +597,7 @@ export default function App() {
     [composition]
   );
   const dashboardStatusError = dashboardError;
+  const benchmarkStatusError = benchmarkError;
   const focusStatusError = focusError;
   const loading = view === "dashboard" ? (dashboardLoading || benchmarkLoading) : focusLoading;
   const error = view === "dashboard" ? dashboardStatusError : focusStatusError;
@@ -1056,7 +1065,7 @@ export default function App() {
                 className={`toggle-chip ${benchmarkEnabled ? "is-active" : ""}`}
                 onClick={() => setBenchmarkEnabled((prev) => !prev)}
               >
-                {benchmarkEnabled ? "SPY on" : "Off"}
+                {benchmarkEnabled ? "On" : "Off"}
               </button>
             </label>
 
@@ -1081,6 +1090,7 @@ export default function App() {
               {(loading || boundsLoading) ? "Refreshing" : error ? "Load issue" : "Data loaded"}
             </span>
             {error ? <span className="status-pill is-error">{error}</span> : null}
+            {benchmarkStatusError ? <span className="status-pill is-error">Benchmark issue: {benchmarkStatusError}</span> : null}
             {!error && metrics && benchmarkMetrics ? (
               <>
                 <span className={`status-pill ${deltaClass(twrGap)}`}>TWR gap {signedPct(twrGap)}</span>
@@ -1092,12 +1102,12 @@ export default function App() {
         </section>
 
         <section className="metric-strip">
-          <MetricCompareCard label="Time-weighted return" portfolio={metrics?.twr ?? 0} benchmark={benchmarkMetrics?.twr ?? 0} />
-          <MetricCompareCard label="Money-weighted return" portfolio={metrics?.mwr ?? 0} benchmark={benchmarkMetrics?.mwr ?? 0} />
-          <MetricCompareCard label="Annualized return" portfolio={metrics?.annualized_return ?? 0} benchmark={benchmarkMetrics?.annualized_return ?? 0} />
-          <MetricCompareCard label="Volatility" portfolio={metrics?.volatility ?? 0} benchmark={benchmarkMetrics?.volatility ?? 0} />
-          <MetricCompareCard label="Max drawdown" portfolio={metrics?.max_drawdown ?? 0} benchmark={benchmarkMetrics?.max_drawdown ?? 0} />
-          <MetricCompareCard label="Sharpe ratio" portfolio={metrics?.sharpe ?? 0} benchmark={benchmarkMetrics?.sharpe ?? 0} format="num" />
+          <MetricCompareCard label="Time-weighted return" portfolio={metrics?.twr ?? 0} benchmark={benchmarkMetrics?.twr ?? 0} benchmarkLabel={benchmarkSymbol} />
+          <MetricCompareCard label="Money-weighted return" portfolio={metrics?.mwr ?? 0} benchmark={benchmarkMetrics?.mwr ?? 0} benchmarkLabel={benchmarkSymbol} />
+          <MetricCompareCard label="Annualized return" portfolio={metrics?.annualized_return ?? 0} benchmark={benchmarkMetrics?.annualized_return ?? 0} benchmarkLabel={benchmarkSymbol} />
+          <MetricCompareCard label="Volatility" portfolio={metrics?.volatility ?? 0} benchmark={benchmarkMetrics?.volatility ?? 0} benchmarkLabel={benchmarkSymbol} />
+          <MetricCompareCard label="Max drawdown" portfolio={metrics?.max_drawdown ?? 0} benchmark={benchmarkMetrics?.max_drawdown ?? 0} benchmarkLabel={benchmarkSymbol} />
+          <MetricCompareCard label="Sharpe ratio" portfolio={metrics?.sharpe ?? 0} benchmark={benchmarkMetrics?.sharpe ?? 0} benchmarkLabel={benchmarkSymbol} format="num" />
         </section>
 
         <section className="panel">
