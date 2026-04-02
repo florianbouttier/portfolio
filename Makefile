@@ -15,7 +15,7 @@ include .env
 export
 endif
 
-.PHONY: install setup backend-install frontend-install ingest test run stop backend frontend allocate ibkr-sync ibkr-live expose install-cloudflared prod-build prod-backend prod-tunnel prod-install-launchd prod-enable prod-disable
+.PHONY: install setup backend-install frontend-install ingest test run stop backend frontend allocate ibkr-sync ibkr-live expose install-cloudflared prod-build prod-backend prod-tunnel prod-install-launchd prod-enable prod-disable prod-backend-install-launchd prod-backend-enable prod-backend-disable prod-ibkr-sync-install-launchd prod-ibkr-sync-enable prod-ibkr-sync-disable
 
 install: setup
 
@@ -72,6 +72,24 @@ prod-enable:
 
 prod-disable:
 	@./scripts/unload_launch_agents.sh
+
+prod-backend-install-launchd:
+	@./scripts/install_backend_launch_agent.sh
+
+prod-backend-enable:
+	@./scripts/load_backend_launch_agent.sh
+
+prod-backend-disable:
+	@./scripts/unload_backend_launch_agent.sh
+
+prod-ibkr-sync-install-launchd:
+	@./scripts/install_ibkr_sync_launch_agent.sh
+
+prod-ibkr-sync-enable:
+	@./scripts/load_ibkr_sync_launch_agent.sh
+
+prod-ibkr-sync-disable:
+	@./scripts/unload_ibkr_sync_launch_agent.sh
 
 allocate:
 	cd backend && ../$(VENV)/bin/python scripts/portfolio_allocation.py --amount 1000 --currency EUR --symbols AAPL,MSFT,NVDA

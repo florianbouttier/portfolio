@@ -156,6 +156,15 @@ This repo can run in a durable way on a Mac mini without opening ports on your r
   make prod-disable
   ```
 
+- Install and enable the nightly IBKR sync:
+
+  ```bash
+  make prod-ibkr-sync-install-launchd
+  make prod-ibkr-sync-enable
+  ```
+
+  This runs `make ibkr-sync` every day at `06:15` local time and writes logs to `logs/ibkr-sync.out.log` and `logs/ibkr-sync.err.log`.
+
 ### Important macOS note
 
 The generated setup uses user `LaunchAgents`, so the Mac mini should auto-login after reboot if you want the app to come back by itself after a restart.
