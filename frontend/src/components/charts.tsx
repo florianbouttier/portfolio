@@ -287,6 +287,104 @@ export function CompositionMatrixChart(props: {
   );
 }
 
+export function CompositionChangeBarChart(props: {
+  height: number;
+  data: Array<Record<string, string | number>>;
+  keys: string[];
+  selectedDate?: string | null;
+  dateFormatter?: (value: string) => string;
+  onActiveDateChange?: (date: string) => void;
+}) {
+  const { data, height, keys, selectedDate, dateFormatter, onActiveDateChange } = props;
+  if (data.length === 0 || keys.length === 0) {
+    return <EmptyChart height={height} message="No composition change dates available for this range." />;
+  }
+
+  return (
+    <div style={{ width: "100%", height }}>
+      <ResponsiveContainer>
+        <BarChart
+          data={data}
+          margin={{ top: 20, right: 20, bottom: 20, left: 8 }}
+          onMouseMove={(state: { activeLabel?: string }) => {
+            if (state?.activeLabel && onActiveDateChange) {
+              onActiveDateChange(state.activeLabel);
+            }
+          }}
+          onClick={(state: { activeLabel?: string }) => {
+            if (state?.activeLabel && onActiveDateChange) {
+              onActiveDateChange(state.activeLabel);
+            }
+          }}
+        >
+          <CartesianGrid stroke={themeColor.chartGrid} strokeDasharray="2 6" />
+          <XAxis
+            dataKey="date"
+            minTickGap={24}
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
+            tickFormatter={dateFormatter}
+            axisLine={{ stroke: themeColor.border }}
+            tickLine={{ stroke: themeColor.border }}
+          />
+          <YAxis
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
+            tickFormatter={(value) => `${value.toFixed(0)}%`}
+            width={56}
+            domain={[0, 100]}
+            axisLine={{ stroke: themeColor.border }}
+            tickLine={{ stroke: themeColor.border }}
+          />
+          <Tooltip
+            content={({ active, payload, label }) => {
+              if (!active || !payload?.length) return null;
+              const rows = [...payload]
+                .map((entry) => ({
+                  label: String(entry.name ?? entry.dataKey ?? ""),
+                  value: defaultNumber(entry.value),
+                  color: entry.color ?? themeColor.chart1,
+                }))
+                .filter((entry) => entry.value > 0.01)
+                .sort((a, b) => b.value - a.value);
+              return renderTooltipCard(
+                typeof label === "string" && dateFormatter ? dateFormatter(label) : String(label ?? ""),
+                rows.map((row) => (
+                  <div key={row.label}>
+                    <span style={{ color: row.color, fontWeight: 700 }}>{row.label}:</span> {row.value.toFixed(2)}%
+                  </div>
+                ))
+              );
+            }}
+          />
+          <Legend wrapperStyle={{ paddingTop: 12 }} />
+          {keys.map((key, index) => (
+            <Bar
+              key={key}
+              dataKey={key}
+              name={key}
+              stackId="composition"
+              fill={key === "Other" ? themeColor.textSecondary : FALLBACK_COLORS[index % FALLBACK_COLORS.length]}
+              isAnimationActive={false}
+              stroke={
+                selectedDate
+                  ? "transparent"
+                  : undefined
+              }
+            />
+          ))}
+          {selectedDate ? (
+            <ReferenceLine
+              x={selectedDate}
+              stroke={themeColor.textPrimary}
+              strokeDasharray="4 4"
+              ifOverflow="extendDomain"
+            />
+          ) : null}
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 type WaterfallPoint = {
   label: string;
   delta: number;
@@ -424,8 +522,9 @@ export function DonutChart(props: {
   height: number;
   rows: Array<{ label: string; value: number }>;
   centerLabel: string;
+  showSliceLabels?: boolean;
 }) {
-  const { centerLabel, height, rows } = props;
+  const { centerLabel, height, rows, showSliceLabels = true } = props;
   const filtered = rows.filter((row) => row.value > 0);
   if (filtered.length === 0) {
     return <EmptyChart height={height} message="No allocation snapshot available for this range." />;
@@ -450,7 +549,7 @@ export function DonutChart(props: {
             innerRadius="58%"
             outerRadius="82%"
             paddingAngle={2}
-            label={({ name, percent }) => `${name} ${(defaultNumber(percent) * 100).toFixed(0)}%`}
+            label={showSliceLabels ? ({ name, percent }) => `${name} ${(defaultNumber(percent) * 100).toFixed(0)}%` : false}
             isAnimationActive={false}
           >
             {filtered.map((row, index) => (

@@ -32,7 +32,7 @@ import type {
   WindowImpactResponse,
   ValueBreakdownRow,
 } from "./types";
-import { CompositionMatrixChart, MultiLineChart, WaterfallChart } from "./components/charts";
+import { CompositionChangeBarChart, DonutChart, MultiLineChart, WaterfallChart } from "./components/charts";
 import performanceMethodologyMarkdown from "./docs/performance-methodology.md?raw";
 import { themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
@@ -158,62 +158,99 @@ function nativeBreakdown(rows: ValueBreakdownRow[]): string {
   return values.length > 0 ? values.join(" · ") : "No balance";
 }
 
-type CompositionMatrixRow = {
-  symbol: string;
-  startWeight: number;
-  endWeight: number;
-  deltaWeight: number;
-  cells: Array<{ date: string; weight: number }>;
+type CompositionDonutRow = {
+  label: string;
+  value: number;
 };
 
-function buildCompositionMatrix(
+type CompositionChangeDataset = {
+  dates: string[];
+  symbols: string[];
+  rows: Array<Record<string, string | number>>;
+  snapshotsByDate: Record<string, CompositionDonutRow[]>;
+};
+
+const MAX_COMPOSITION_SEGMENTS = 7;
+
+function buildCompositionChangeDataset(
   rows: PortfolioCompositionResponse["rows"],
-  endSnapshot: PortfolioCompositionResponse["end_snapshot"]
-): { dates: string[]; rows: CompositionMatrixRow[]; maxWeight: number } {
-  const dates = Array.from(new Set(rows.map((row) => row.date))).sort((a, b) => a.localeCompare(b));
-  if (dates.length === 0) {
-    return { dates: [], rows: [], maxWeight: 0 };
+  activityRows: PortfolioActivityResponse["rows"]
+): CompositionChangeDataset {
+  const compositionDates = Array.from(new Set(rows.map((row) => row.date))).sort((a, b) => a.localeCompare(b));
+  if (compositionDates.length === 0) {
+    return { dates: [], symbols: [], rows: [], snapshotsByDate: {} };
   }
 
-  const weightsBySymbol = new Map<string, Map<string, number>>();
+  const weightsByDate = new Map<string, Map<string, number>>();
   for (const row of rows) {
-    const current = weightsBySymbol.get(row.symbol) ?? new Map<string, number>();
-    current.set(row.date, row.weight * 100);
-    weightsBySymbol.set(row.symbol, current);
+    const current = weightsByDate.get(row.date) ?? new Map<string, number>();
+    current.set(row.symbol, row.weight * 100);
+    weightsByDate.set(row.date, current);
   }
 
-  const rankedSymbols = endSnapshot
-    .slice()
-    .sort((a, b) => b.weight - a.weight)
-    .map((row) => row.symbol);
-  const fallbackSymbols = Array.from(weightsBySymbol.keys()).filter((symbol) => !rankedSymbols.includes(symbol)).sort((a, b) => a.localeCompare(b));
-  const symbols = [...rankedSymbols, ...fallbackSymbols];
+  const firstDate = compositionDates[0];
+  const tradeDates = Array.from(new Set(activityRows.map((row) => row.date)))
+    .filter((date) => weightsByDate.has(date))
+    .sort((a, b) => a.localeCompare(b));
+  const dates = [firstDate, ...tradeDates.filter((date) => date !== firstDate)];
+  const displayDates = dates.length > 0 ? dates : [compositionDates[compositionDates.length - 1]];
 
-  const matrixRows = symbols
-    .map((symbol) => {
-      const weights = weightsBySymbol.get(symbol) ?? new Map<string, number>();
-      const cells = dates.map((date) => ({
-        date,
-        weight: weights.get(date) ?? 0,
-      }));
-      const startWeight = cells[0]?.weight ?? 0;
-      const endWeight = cells[cells.length - 1]?.weight ?? 0;
-      return {
-        symbol,
-        startWeight,
-        endWeight,
-        deltaWeight: endWeight - startWeight,
-        cells,
-      };
-    })
-    .filter((row) => row.cells.some((cell) => cell.weight > 0.01));
-
-  const maxWeight = matrixRows.reduce(
-    (currentMax, row) => Math.max(currentMax, ...row.cells.map((cell) => cell.weight)),
-    0
+  const allSymbols = Array.from(
+    new Set(
+      displayDates.flatMap((date) => Array.from((weightsByDate.get(date) ?? new Map<string, number>()).keys()))
+    )
   );
+  const rankedSymbols = allSymbols
+    .map((symbol) => ({
+      symbol,
+      maxWeight: displayDates.reduce(
+        (currentMax, date) => Math.max(currentMax, (weightsByDate.get(date)?.get(symbol) ?? 0)),
+        0
+      ),
+    }))
+    .sort((a, b) => b.maxWeight - a.maxWeight);
 
-  return { dates, rows: matrixRows, maxWeight };
+  const keptSymbols = rankedSymbols.slice(0, MAX_COMPOSITION_SEGMENTS).map((item) => item.symbol);
+  const hasOther = rankedSymbols.length > MAX_COMPOSITION_SEGMENTS;
+  const symbols = hasOther ? [...keptSymbols, "Other"] : keptSymbols;
+
+  const snapshotsByDate = Object.fromEntries(
+    displayDates.map((date) => {
+      const snapshot = weightsByDate.get(date) ?? new Map<string, number>();
+      const rowsForDate = keptSymbols
+        .map((symbol) => ({
+          label: symbol,
+          value: snapshot.get(symbol) ?? 0,
+        }))
+        .filter((row) => row.value > 0.01);
+      if (hasOther) {
+        const otherValue = Array.from(snapshot.entries())
+          .filter(([symbol]) => !keptSymbols.includes(symbol))
+          .reduce((sum, [, value]) => sum + value, 0);
+        if (otherValue > 0.01) {
+          rowsForDate.push({ label: "Other", value: otherValue });
+        }
+      }
+      rowsForDate.sort((a, b) => b.value - a.value);
+      return [date, rowsForDate];
+    })
+  ) as Record<string, CompositionDonutRow[]>;
+
+  const chartRows = displayDates.map((date) => {
+    const snapshot = snapshotsByDate[date] ?? [];
+    const baseRow: Record<string, string | number> = { date };
+    for (const row of snapshot) {
+      baseRow[row.label] = row.value;
+    }
+    for (const symbol of symbols) {
+      if (!(symbol in baseRow)) {
+        baseRow[symbol] = 0;
+      }
+    }
+    return baseRow;
+  });
+
+  return { dates: displayDates, symbols, rows: chartRows, snapshotsByDate };
 }
 
 function formatShortDate(value: string): string {
@@ -329,6 +366,7 @@ export default function App() {
   const [benchmarkLoading, setBenchmarkLoading] = useState(false);
   const [focusLoading, setFocusLoading] = useState(false);
   const [boundsLoading, setBoundsLoading] = useState(false);
+  const [activeCompositionDate, setActiveCompositionDate] = useState<string | null>(null);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [benchmarkError, setBenchmarkError] = useState<string | null>(null);
   const [focusError, setFocusError] = useState<string | null>(null);
@@ -654,10 +692,22 @@ export default function App() {
     () => buildCompoundedSeries(benchmarkSeries?.rows ?? []),
     [benchmarkSeries]
   );
-  const compositionMatrix = useMemo(
-    () => buildCompositionMatrix(composition?.rows ?? [], composition?.end_snapshot ?? []),
-    [composition]
+  const compositionChanges = useMemo(
+    () => buildCompositionChangeDataset(composition?.rows ?? [], activity?.rows ?? []),
+    [composition, activity]
   );
+
+  useEffect(() => {
+    if (compositionChanges.dates.length === 0) {
+      setActiveCompositionDate(null);
+      return;
+    }
+    setActiveCompositionDate((current) =>
+      current && compositionChanges.dates.includes(current)
+        ? current
+        : compositionChanges.dates[compositionChanges.dates.length - 1]
+    );
+  }, [compositionChanges]);
   const dashboardStatusError = dashboardError;
   const benchmarkStatusError = benchmarkError;
   const focusStatusError = focusError;
@@ -682,6 +732,8 @@ export default function App() {
   const focusSeries = focusToday?.series ?? [];
   const focusBenchmarkLocalReturn = focusToday?.benchmark_local_return ?? 0;
   const focusLocalGap = (focusToday?.local_return ?? 0) - focusBenchmarkLocalReturn;
+  const activeCompositionSnapshot = activeCompositionDate ? (compositionChanges.snapshotsByDate[activeCompositionDate] ?? []) : [];
+  const activeCompositionLabel = activeCompositionDate ? formatLongDate(activeCompositionDate) : "...";
   const todayInput = formatDateInput(new Date());
   const focusSelectedDate = focusToday?.focus_date ?? focusDate;
   const focusReplayMode = focusSelectedDate < todayInput;
@@ -1243,21 +1295,68 @@ export default function App() {
           <div className="panel-head">
             <div>
               <span className="panel-kicker">Composition</span>
-              <h2>Weight matrix by symbol and day</h2>
+              <h2>Portfolio versions on change dates</h2>
             </div>
-            <div className="panel-badge">Rows sorted by latest weight</div>
+            <div className="panel-badge">{compositionChanges.dates.length} portfolio snapshots</div>
           </div>
           <div className="focus-impact-note">
-            <span className="status-pill">Cross-table view inspired by the chart skill for dense composition data</span>
-            <span className="status-pill">Hover each day cell for the exact weight</span>
-            <span className="status-pill">Start, end and delta stay visible even when the matrix scrolls</span>
+            <span className="status-pill">Only the initial portfolio and real trade-change dates are shown</span>
+            <span className="status-pill">Hover or click a bar to inspect the portfolio below</span>
+            <span className="status-pill">Small weights are grouped into Other when needed</span>
           </div>
-          <CompositionMatrixChart
-            dates={compositionMatrix.dates}
-            rows={compositionMatrix.rows}
-            maxWeight={compositionMatrix.maxWeight}
+          <CompositionChangeBarChart
+            height={330}
+            data={compositionChanges.rows}
+            keys={compositionChanges.symbols}
+            selectedDate={activeCompositionDate}
             dateFormatter={formatShortDate}
+            onActiveDateChange={setActiveCompositionDate}
           />
+
+          <div className="composition-detail-grid">
+            <article className="panel panel-inner composition-detail-panel">
+              <div className="panel-head">
+                <div>
+                  <span className="panel-kicker">Selected portfolio</span>
+                  <h2>{activeCompositionLabel}</h2>
+                </div>
+                <div className="panel-badge">{activeCompositionSnapshot.length} sleeves shown</div>
+              </div>
+              <DonutChart
+                height={300}
+                rows={activeCompositionSnapshot}
+                centerLabel={activeCompositionDate ? formatShortDate(activeCompositionDate) : "..."}
+                showSliceLabels={false}
+              />
+            </article>
+
+            <article className="panel panel-inner composition-detail-panel">
+              <div className="panel-head">
+                <div>
+                  <span className="panel-kicker">Breakdown</span>
+                  <h2>Weights on selected date</h2>
+                </div>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table composition-breakdown-table">
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th>Weight</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeCompositionSnapshot.map((row) => (
+                      <tr key={`${activeCompositionDate}-${row.label}`}>
+                        <td>{row.label}</td>
+                        <td>{row.value.toFixed(2)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </div>
         </section>
 
         <section className="panel">

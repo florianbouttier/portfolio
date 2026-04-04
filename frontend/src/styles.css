@@ -645,6 +645,21 @@ select:focus,
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.composition-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 0.95fr) minmax(280px, 0.65fr);
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.composition-detail-panel {
+  margin-top: 0;
+}
+
+.composition-breakdown-table {
+  min-width: 100%;
+}
+
 .donut-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1115,7 +1130,8 @@ pre,
   .summary-strip,
   .dashboard-grid,
   .donut-grid,
-  .focus-strip {
+  .focus-strip,
+  .composition-detail-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1196,7 +1212,8 @@ pre,
   .summary-strip,
   .metric-strip,
   .insight-grid,
-  .control-grid {
+  .control-grid,
+  .composition-detail-grid {
     grid-template-columns: 1fr;
   }
 
