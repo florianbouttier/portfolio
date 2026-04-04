@@ -38,7 +38,7 @@ function renderTooltipCard(label: string | undefined, rows: ReactNode[]): ReactN
         boxShadow: "none",
       }}
     >
-      {label ? <div style={{ fontWeight: 700, marginBottom: 8, fontFamily: "\"Fira Code\", monospace" }}>{label}</div> : null}
+      {label ? <div style={{ fontWeight: 700, marginBottom: 8, fontFamily: "\"IBM Plex Mono\", monospace" }}>{label}</div> : null}
       <div style={{ display: "grid", gap: 6 }}>{rows}</div>
     </div>
   );
@@ -77,13 +77,13 @@ export function MultiLineChart(props: {
           <XAxis
             dataKey={xKey}
             minTickGap={32}
-            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
             tickFormatter={xTickFormatter}
             axisLine={{ stroke: themeColor.border }}
             tickLine={{ stroke: themeColor.border }}
           />
           <YAxis
-            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
             tickFormatter={yTickFormatter}
             width={56}
             axisLine={{ stroke: themeColor.border }}
@@ -158,13 +158,13 @@ export function StackedAreaWeightsChart(props: {
           <XAxis
             dataKey={xKey}
             minTickGap={28}
-            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
             tickFormatter={xTickFormatter}
             axisLine={{ stroke: themeColor.border }}
             tickLine={{ stroke: themeColor.border }}
           />
           <YAxis
-            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
             tickFormatter={(value) => `${value.toFixed(0)}%`}
             width={56}
             axisLine={{ stroke: themeColor.border }}
@@ -248,7 +248,7 @@ export function WaterfallChart(props: {
           <CartesianGrid stroke={themeColor.chartGrid} strokeDasharray="2 6" />
           <XAxis
             dataKey="label"
-            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
             interval={0}
             angle={-16}
             textAnchor="end"
@@ -257,7 +257,7 @@ export function WaterfallChart(props: {
             tickLine={{ stroke: themeColor.border }}
           />
           <YAxis
-            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
             tickFormatter={(value) => `${value.toFixed(1)}%`}
             width={64}
             axisLine={{ stroke: themeColor.border }}
@@ -312,7 +312,7 @@ export function WaterfallChart(props: {
                       fill={themeColor.textPrimary}
                       fontSize={12}
                       fontWeight={700}
-                      fontFamily="Fira Code, monospace"
+                      fontFamily="IBM Plex Mono, monospace"
                     >
                       {row.displayValue}
                     </text>
@@ -323,7 +323,7 @@ export function WaterfallChart(props: {
                         textAnchor="middle"
                         fill={themeColor.textSecondary}
                         fontSize={11}
-                        fontFamily="Fira Code, monospace"
+                        fontFamily="IBM Plex Mono, monospace"
                       >
                         {row.localReturnLabel}
                       </text>
@@ -376,7 +376,7 @@ export function DonutChart(props: {
               <Cell key={row.label} fill={FALLBACK_COLORS[index % FALLBACK_COLORS.length]} />
             ))}
           </Pie>
-          <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" fill={themeColor.textPrimary} fontSize={16} fontWeight={700} fontFamily="Fira Code, monospace">
+          <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" fill={themeColor.textPrimary} fontSize={16} fontWeight={700} fontFamily="IBM Plex Mono, monospace">
             {centerLabel}
           </text>
         </PieChart>

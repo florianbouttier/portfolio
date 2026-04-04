@@ -38,6 +38,7 @@ import { themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
 
 const DEFAULT_BENCHMARK_SYMBOL = "SPY";
+const THEME_STORAGE_KEY = "alpharank-theme";
 
 function formatPctMagnitude(value: number): string {
   const scaled = value * 100;
@@ -261,6 +262,16 @@ function DocumentationView() {
 
 export default function App() {
   const [view, setView] = useState<"dashboard" | "focus" | "docs">("dashboard");
+  const [themeMode, setThemeMode] = useState<"light" | "dark">(() => {
+    if (typeof window === "undefined") {
+      return "dark";
+    }
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === "light" || stored === "dark") {
+      return stored;
+    }
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
   const [account, setAccount] = useState<Account>("CTO");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -292,6 +303,13 @@ export default function App() {
 
   const includeSymbols = useMemo(() => asInputSymbols(includeSymbolsRaw), [includeSymbolsRaw]);
   const excludeSymbols = useMemo(() => asInputSymbols(excludeSymbolsRaw), [excludeSymbolsRaw]);
+
+  useEffect(() => {
+    const isDark = themeMode === "dark";
+    document.documentElement.classList.toggle("dark", isDark);
+    document.body.classList.toggle("dark", isDark);
+    window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+  }, [themeMode]);
 
   useEffect(() => {
     let canceled = false;
@@ -732,6 +750,7 @@ export default function App() {
   const pageSubtitle = "Florian Bouttier";
   const focusAccountNote = benchmarkEnabled ? `Benchmark ${benchmarkSymbol}` : "Benchmark off";
   const pageKicker = view === "dashboard" ? "Dashboard" : view === "focus" ? "Today focus" : "Documentation";
+  const nextThemeLabel = themeMode === "dark" ? "Light mode" : "Dark mode";
   const pageWindowLabel =
     view === "focus"
       ? `Focus ${focusSelectedDate}`
@@ -788,6 +807,14 @@ export default function App() {
                 <p>{pageSubtitle}</p>
               </div>
               <div className="page-header-meta">
+                <button
+                  type="button"
+                  className="button theme-toggle"
+                  aria-label={`Switch to ${nextThemeLabel.toLowerCase()}`}
+                  onClick={() => setThemeMode((current) => (current === "dark" ? "light" : "dark"))}
+                >
+                  {nextThemeLabel}
+                </button>
                 <span className="panel-badge">Account {account}</span>
                 {pageWindowLabel ? <span className="panel-badge">{pageWindowLabel}</span> : null}
                 <span className="panel-badge">{benchmarkEnabled ? `${benchmarkSymbol} on` : "Benchmark off"}</span>
