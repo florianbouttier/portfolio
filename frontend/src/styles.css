@@ -916,6 +916,130 @@ select:focus,
   border-radius: var(--radius-card);
 }
 
+.composition-matrix-wrap {
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--table-bg);
+}
+
+.composition-matrix {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  --composition-symbol-width: 92px;
+  --composition-metric-width: 84px;
+  --composition-day-width: 54px;
+}
+
+.composition-matrix th,
+.composition-matrix td {
+  padding: 0;
+  border-right: 1px solid color-mix(in srgb, var(--color-border) 84%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 84%, transparent);
+  background: var(--table-bg);
+}
+
+.composition-matrix thead th {
+  height: 40px;
+  padding: 0 10px;
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-family: "IBM Plex Mono", monospace;
+  white-space: nowrap;
+}
+
+.composition-matrix tbody th,
+.composition-matrix tbody td {
+  height: 42px;
+}
+
+.composition-sticky {
+  position: sticky;
+  z-index: 2;
+}
+
+.composition-sticky-symbol {
+  left: 0;
+  min-width: var(--composition-symbol-width);
+  width: var(--composition-symbol-width);
+  max-width: var(--composition-symbol-width);
+  z-index: 4;
+}
+
+.composition-sticky-metric {
+  min-width: var(--composition-metric-width);
+  width: var(--composition-metric-width);
+  max-width: var(--composition-metric-width);
+  z-index: 3;
+}
+
+.composition-sticky-start {
+  left: var(--composition-symbol-width);
+}
+
+.composition-sticky-end {
+  left: calc(var(--composition-symbol-width) + var(--composition-metric-width));
+}
+
+.composition-sticky-delta {
+  left: calc(var(--composition-symbol-width) + var(--composition-metric-width) + var(--composition-metric-width));
+}
+
+.composition-symbol {
+  padding: 0 12px;
+  text-align: left;
+  color: var(--color-text-primary);
+  font-weight: 700;
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.composition-metric {
+  padding: 0 10px;
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: 0.86rem;
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.composition-metric-strong {
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+
+.composition-date {
+  min-width: var(--composition-day-width);
+  width: var(--composition-day-width);
+  max-width: var(--composition-day-width);
+}
+
+.composition-day-cell {
+  min-width: var(--composition-day-width);
+  width: var(--composition-day-width);
+  max-width: var(--composition-day-width);
+  padding: 0 8px;
+}
+
+.composition-day-track {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-border) 42%, transparent);
+  overflow: hidden;
+}
+
+.composition-day-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;

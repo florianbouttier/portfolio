@@ -206,6 +206,87 @@ export function StackedAreaWeightsChart(props: {
   );
 }
 
+type CompositionMatrixRow = {
+  symbol: string;
+  startWeight: number;
+  endWeight: number;
+  deltaWeight: number;
+  cells: Array<{ date: string; weight: number }>;
+};
+
+export function CompositionMatrixChart(props: {
+  dates: string[];
+  rows: CompositionMatrixRow[];
+  maxWeight: number;
+  dateFormatter?: (value: string) => string;
+}) {
+  const { dates, rows, maxWeight, dateFormatter } = props;
+  if (rows.length === 0 || dates.length === 0) {
+    return <EmptyChart height={320} message="No composition history available for this range." />;
+  }
+
+  return (
+    <div className="composition-matrix-wrap">
+      <table className="composition-matrix">
+        <thead>
+          <tr>
+            <th className="composition-sticky composition-sticky-symbol">Symbol</th>
+            <th className="composition-sticky composition-sticky-metric composition-sticky-start">Start</th>
+            <th className="composition-sticky composition-sticky-metric composition-sticky-end">End</th>
+            <th className="composition-sticky composition-sticky-metric composition-sticky-delta">Delta</th>
+            {dates.map((date) => (
+              <th key={date} className="composition-date">
+                {dateFormatter ? dateFormatter(date) : date}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.symbol}>
+              <th scope="row" className="composition-sticky composition-sticky-symbol composition-symbol">
+                {row.symbol}
+              </th>
+              <td className="composition-sticky composition-sticky-metric composition-sticky-start composition-metric">
+                {row.startWeight.toFixed(1)}%
+              </td>
+              <td className="composition-sticky composition-sticky-metric composition-sticky-end composition-metric composition-metric-strong">
+                {row.endWeight.toFixed(1)}%
+              </td>
+              <td
+                className={`composition-sticky composition-sticky-metric composition-sticky-delta composition-metric ${
+                  row.deltaWeight > 0 ? "is-positive" : row.deltaWeight < 0 ? "is-negative" : "is-neutral"
+                }`}
+              >
+                {row.deltaWeight > 0 ? "+" : ""}
+                {row.deltaWeight.toFixed(1)}%
+              </td>
+              {row.cells.map((cell) => {
+                const ratio = maxWeight > 0 ? cell.weight / maxWeight : 0;
+                const width = cell.weight > 0 ? Math.max(ratio * 100, 10) : 0;
+                return (
+                  <td key={`${row.symbol}-${cell.date}`} className="composition-day-cell" title={`${row.symbol} · ${cell.date} · ${cell.weight.toFixed(2)}%`}>
+                    <div className="composition-day-track">
+                      <div
+                        className="composition-day-fill"
+                        style={{
+                          width: `${Math.min(width, 100)}%`,
+                          background: cell.weight > 0 ? themeColor.chart1 : "transparent",
+                          opacity: 0.2 + ratio * 0.75,
+                        }}
+                      />
+                    </div>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 type WaterfallPoint = {
   label: string;
   delta: number;

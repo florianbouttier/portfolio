@@ -32,7 +32,7 @@ import type {
   WindowImpactResponse,
   ValueBreakdownRow,
 } from "./types";
-import { MultiLineChart, StackedAreaWeightsChart, WaterfallChart } from "./components/charts";
+import { CompositionMatrixChart, MultiLineChart, WaterfallChart } from "./components/charts";
 import performanceMethodologyMarkdown from "./docs/performance-methodology.md?raw";
 import { themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
@@ -158,17 +158,62 @@ function nativeBreakdown(rows: ValueBreakdownRow[]): string {
   return values.length > 0 ? values.join(" · ") : "No balance";
 }
 
-function buildCompositionAreaRows(rows: PortfolioCompositionResponse["rows"]): Array<Record<string, string | number>> {
-  const symbols = Array.from(new Set(rows.map((row) => row.symbol))).sort((a, b) => a.localeCompare(b));
-  const byDate = new Map<string, Record<string, string | number>>();
-  for (const row of rows) {
-    const current =
-      byDate.get(row.date) ??
-      Object.fromEntries([["date", row.date], ...symbols.map((symbol) => [symbol, 0])]);
-    current[row.symbol] = row.weight * 100;
-    byDate.set(row.date, current);
+type CompositionMatrixRow = {
+  symbol: string;
+  startWeight: number;
+  endWeight: number;
+  deltaWeight: number;
+  cells: Array<{ date: string; weight: number }>;
+};
+
+function buildCompositionMatrix(
+  rows: PortfolioCompositionResponse["rows"],
+  endSnapshot: PortfolioCompositionResponse["end_snapshot"]
+): { dates: string[]; rows: CompositionMatrixRow[]; maxWeight: number } {
+  const dates = Array.from(new Set(rows.map((row) => row.date))).sort((a, b) => a.localeCompare(b));
+  if (dates.length === 0) {
+    return { dates: [], rows: [], maxWeight: 0 };
   }
-  return [...byDate.values()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+
+  const weightsBySymbol = new Map<string, Map<string, number>>();
+  for (const row of rows) {
+    const current = weightsBySymbol.get(row.symbol) ?? new Map<string, number>();
+    current.set(row.date, row.weight * 100);
+    weightsBySymbol.set(row.symbol, current);
+  }
+
+  const rankedSymbols = endSnapshot
+    .slice()
+    .sort((a, b) => b.weight - a.weight)
+    .map((row) => row.symbol);
+  const fallbackSymbols = Array.from(weightsBySymbol.keys()).filter((symbol) => !rankedSymbols.includes(symbol)).sort((a, b) => a.localeCompare(b));
+  const symbols = [...rankedSymbols, ...fallbackSymbols];
+
+  const matrixRows = symbols
+    .map((symbol) => {
+      const weights = weightsBySymbol.get(symbol) ?? new Map<string, number>();
+      const cells = dates.map((date) => ({
+        date,
+        weight: weights.get(date) ?? 0,
+      }));
+      const startWeight = cells[0]?.weight ?? 0;
+      const endWeight = cells[cells.length - 1]?.weight ?? 0;
+      return {
+        symbol,
+        startWeight,
+        endWeight,
+        deltaWeight: endWeight - startWeight,
+        cells,
+      };
+    })
+    .filter((row) => row.cells.some((cell) => cell.weight > 0.01));
+
+  const maxWeight = matrixRows.reduce(
+    (currentMax, row) => Math.max(currentMax, ...row.cells.map((cell) => cell.weight)),
+    0
+  );
+
+  return { dates, rows: matrixRows, maxWeight };
 }
 
 function formatShortDate(value: string): string {
@@ -609,9 +654,8 @@ export default function App() {
     () => buildCompoundedSeries(benchmarkSeries?.rows ?? []),
     [benchmarkSeries]
   );
-  const compositionAreaData = useMemo(() => buildCompositionAreaRows(composition?.rows ?? []), [composition]);
-  const compositionKeys = useMemo(
-    () => [...new Set((composition?.rows ?? []).map((row) => row.symbol))],
+  const compositionMatrix = useMemo(
+    () => buildCompositionMatrix(composition?.rows ?? [], composition?.end_snapshot ?? []),
     [composition]
   );
   const dashboardStatusError = dashboardError;
@@ -632,7 +676,6 @@ export default function App() {
   const resizedPositions = (changes?.rows ?? []).filter((row) => row.status === "INCREASED" || row.status === "DECREASED");
   const cashMix = nativeBreakdown(summary?.cash_rows ?? []);
   const positionsMix = nativeBreakdown(summary?.positions_rows ?? []);
-  const currencyRows = currencyImpact?.rows ?? [];
   const windowImpactRows = windowImpact?.rows ?? [];
   const focusRows = focusToday?.rows ?? [];
   const focusCurrencyRows = focusToday?.currency_rows ?? [];
@@ -1181,17 +1224,39 @@ export default function App() {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <span className="panel-kicker">Composition</span>
-              <h2>Portfolio weights over time</h2>
+              <span className="panel-kicker">Window impact</span>
+              <h2>Stocks first, then local subtotal, then FX</h2>
             </div>
-            <div className="panel-badge">Daily weights by symbol</div>
+            <div className="panel-badge">
+              {signedPct(windowImpact?.total_local_return ?? 0)} local + {signedPct(currencyImpact?.total_fx_impact_return ?? 0)} FX
+            </div>
           </div>
-          <StackedAreaWeightsChart
-            height={360}
-            data={compositionAreaData}
-            keys={compositionKeys}
-            xKey="date"
-            xTickFormatter={formatShortDate}
+          <div className="focus-impact-note">
+            <span className="status-pill">Bars show contribution to performance on the selected window</span>
+            <span className="status-pill">Labels show local return per stock</span>
+            <span className="status-pill">Hover keeps P&amp;L in EUR</span>
+          </div>
+          <WaterfallChart height={360} points={dashboardWaterfall} yAxisLabel="Contribution to return" />
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <span className="panel-kicker">Composition</span>
+              <h2>Weight matrix by symbol and day</h2>
+            </div>
+            <div className="panel-badge">Rows sorted by latest weight</div>
+          </div>
+          <div className="focus-impact-note">
+            <span className="status-pill">Cross-table view inspired by the chart skill for dense composition data</span>
+            <span className="status-pill">Hover each day cell for the exact weight</span>
+            <span className="status-pill">Start, end and delta stay visible even when the matrix scrolls</span>
+          </div>
+          <CompositionMatrixChart
+            dates={compositionMatrix.dates}
+            rows={compositionMatrix.rows}
+            maxWeight={compositionMatrix.maxWeight}
+            dateFormatter={formatShortDate}
           />
         </section>
 
@@ -1220,68 +1285,6 @@ export default function App() {
             yTickFormatter={(value) => `${value.toFixed(1)}%`}
             tooltipFormatter={(_, value) => `${value.toFixed(2)}%`}
           />
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <span className="panel-kicker">Window impact</span>
-              <h2>Stocks first, then local subtotal, then FX</h2>
-            </div>
-            <div className="panel-badge">
-              {signedPct(windowImpact?.total_local_return ?? 0)} local + {signedPct(currencyImpact?.total_fx_impact_return ?? 0)} FX
-            </div>
-          </div>
-          <div className="focus-impact-note">
-            <span className="status-pill">Bars show contribution to performance on the selected window</span>
-            <span className="status-pill">Labels show local return per stock</span>
-            <span className="status-pill">Hover keeps P&amp;L in EUR</span>
-          </div>
-          <WaterfallChart height={360} points={dashboardWaterfall} yAxisLabel="Contribution to return" />
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <span className="panel-kicker">Currency detail</span>
-              <h2>Return stack on the selected window</h2>
-            </div>
-            <div className="panel-badge">
-              Start book {money(currencyImpact?.total_start_value_base ?? 0, "EUR")}
-            </div>
-          </div>
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Currency</th>
-                  <th>Start local</th>
-                  <th>Start weight</th>
-                  <th>Local return</th>
-                  <th>FX move</th>
-                  <th>FX impact</th>
-                  <th>EUR return</th>
-                  <th>Local P&amp;L</th>
-                  <th>FX P&amp;L</th>
-                </tr>
-              </thead>
-              <tbody>
-                {currencyRows.map((row) => (
-                  <tr key={`currency-${row.currency}`}>
-                    <td>{row.currency}</td>
-                    <td>{num(row.start_value_local)} {row.currency}</td>
-                    <td>{pct(row.weight_start)}</td>
-                    <td className={deltaClass(row.local_return)}>{signedPct(row.local_return)}</td>
-                    <td className={deltaClass(row.fx_rate_return)}>{signedPct(row.fx_rate_return)}</td>
-                    <td className={deltaClass(row.fx_impact_return)}>{signedPct(row.fx_impact_return)}</td>
-                    <td className={deltaClass(row.total_return)}>{signedPct(row.total_return)}</td>
-                    <td className={deltaClass(row.local_pnl_base)}>{signedNum(row.local_pnl_base)} EUR</td>
-                    <td className={deltaClass(row.fx_pnl_base)}>{signedNum(row.fx_pnl_base)} EUR</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </section>
 
         <section className="panel">
