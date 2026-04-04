@@ -1141,7 +1141,6 @@ export default function App() {
 
         <section className="metric-strip">
           <MetricCompareCard label="Time-weighted return" portfolio={metrics?.twr ?? 0} benchmark={benchmarkMetrics?.twr ?? 0} benchmarkLabel={benchmarkSymbol} />
-          <MetricCompareCard label="Money-weighted return" portfolio={metrics?.mwr ?? 0} benchmark={benchmarkMetrics?.mwr ?? 0} benchmarkLabel={benchmarkSymbol} />
           <MetricCompareCard label="Annualized return" portfolio={metrics?.annualized_return ?? 0} benchmark={benchmarkMetrics?.annualized_return ?? 0} benchmarkLabel={benchmarkSymbol} />
           <MetricCompareCard label="Volatility" portfolio={metrics?.volatility ?? 0} benchmark={benchmarkMetrics?.volatility ?? 0} benchmarkLabel={benchmarkSymbol} />
           <MetricCompareCard label="Max drawdown" portfolio={metrics?.max_drawdown ?? 0} benchmark={benchmarkMetrics?.max_drawdown ?? 0} benchmarkLabel={benchmarkSymbol} />
