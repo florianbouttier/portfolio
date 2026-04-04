@@ -18,19 +18,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { chartPalette, themeColor } from "../theme";
 
-const FALLBACK_COLORS = [
-  "#2563eb",
-  "#0f766e",
-  "#16a34a",
-  "#d97706",
-  "#7c3aed",
-  "#e11d48",
-  "#0891b2",
-  "#84cc16",
-  "#f97316",
-  "#475569",
-];
+const FALLBACK_COLORS = [...chartPalette];
 
 function defaultNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
@@ -40,15 +30,15 @@ function renderTooltipCard(label: string | undefined, rows: ReactNode[]): ReactN
   return (
     <div
       style={{
-        borderRadius: 16,
-        border: "1px solid #cbd5e1",
-        background: "rgba(15, 23, 42, 0.96)",
-        color: "#f8fafc",
+        borderRadius: 4,
+        border: `1px solid ${themeColor.border}`,
+        background: themeColor.panel,
+        color: themeColor.textPrimary,
         padding: 12,
-        boxShadow: "0 16px 40px rgba(15, 23, 42, 0.22)",
+        boxShadow: "none",
       }}
     >
-      {label ? <div style={{ fontWeight: 700, marginBottom: 8 }}>{label}</div> : null}
+      {label ? <div style={{ fontWeight: 700, marginBottom: 8, fontFamily: "\"Fira Code\", monospace" }}>{label}</div> : null}
       <div style={{ display: "grid", gap: 6 }}>{rows}</div>
     </div>
   );
@@ -83,14 +73,22 @@ export function MultiLineChart(props: {
     <div style={{ width: "100%", height }}>
       <ResponsiveContainer>
         <LineChart data={data} margin={{ top: 20, right: 20, bottom: 20, left: 8 }}>
-          <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
+          <CartesianGrid stroke={themeColor.chartGrid} strokeDasharray="2 6" />
           <XAxis
             dataKey={xKey}
             minTickGap={32}
-            tick={{ fill: "#334155", fontSize: 12 }}
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
             tickFormatter={xTickFormatter}
+            axisLine={{ stroke: themeColor.border }}
+            tickLine={{ stroke: themeColor.border }}
           />
-          <YAxis tick={{ fill: "#334155", fontSize: 12 }} tickFormatter={yTickFormatter} width={56} />
+          <YAxis
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            tickFormatter={yTickFormatter}
+            width={56}
+            axisLine={{ stroke: themeColor.border }}
+            tickLine={{ stroke: themeColor.border }}
+          />
           <Tooltip
             content={({ active, payload, label }) => {
               if (!active || !payload?.length) return null;
@@ -107,7 +105,7 @@ export function MultiLineChart(props: {
               );
             }}
           />
-          <Legend />
+          <Legend wrapperStyle={{ paddingTop: 12 }} />
           {referenceLines?.map((line) => (
             <ReferenceLine
               key={`${line.x}-${line.label}`}
@@ -156,9 +154,22 @@ export function StackedAreaWeightsChart(props: {
     <div style={{ width: "100%", height }}>
       <ResponsiveContainer>
         <AreaChart data={data} margin={{ top: 20, right: 20, bottom: 20, left: 8 }}>
-          <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
-          <XAxis dataKey={xKey} minTickGap={28} tick={{ fill: "#334155", fontSize: 12 }} tickFormatter={xTickFormatter} />
-          <YAxis tick={{ fill: "#334155", fontSize: 12 }} tickFormatter={(value) => `${value.toFixed(0)}%`} width={56} />
+          <CartesianGrid stroke={themeColor.chartGrid} strokeDasharray="2 6" />
+          <XAxis
+            dataKey={xKey}
+            minTickGap={28}
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            tickFormatter={xTickFormatter}
+            axisLine={{ stroke: themeColor.border }}
+            tickLine={{ stroke: themeColor.border }}
+          />
+          <YAxis
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            tickFormatter={(value) => `${value.toFixed(0)}%`}
+            width={56}
+            axisLine={{ stroke: themeColor.border }}
+            tickLine={{ stroke: themeColor.border }}
+          />
           <Tooltip
             content={({ active, payload, label }) => {
               if (!active || !payload?.length) return null;
@@ -175,7 +186,7 @@ export function StackedAreaWeightsChart(props: {
               );
             }}
           />
-          <Legend />
+          <Legend wrapperStyle={{ paddingTop: 12 }} />
           {keys.map((key, index) => (
             <Area
               key={key}
@@ -185,7 +196,7 @@ export function StackedAreaWeightsChart(props: {
               stackId="weights"
               stroke={FALLBACK_COLORS[index % FALLBACK_COLORS.length]}
               fill={FALLBACK_COLORS[index % FALLBACK_COLORS.length]}
-              fillOpacity={0.85}
+              fillOpacity={0.92}
               isAnimationActive={false}
             />
           ))}
@@ -234,10 +245,26 @@ export function WaterfallChart(props: {
     <div style={{ width: "100%", height }}>
       <ResponsiveContainer>
         <BarChart data={data} margin={{ top: 48, right: 20, bottom: 28, left: 8 }}>
-          <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
-          <XAxis dataKey="label" tick={{ fill: "#334155", fontSize: 12 }} interval={0} angle={-16} textAnchor="end" height={60} />
-          <YAxis tick={{ fill: "#334155", fontSize: 12 }} tickFormatter={(value) => `${value.toFixed(1)}%`} width={64} label={yAxisLabel ? { value: yAxisLabel, angle: -90, position: "insideLeft", fill: "#334155" } : undefined} />
-          <ReferenceLine y={0} stroke="#94a3b8" />
+          <CartesianGrid stroke={themeColor.chartGrid} strokeDasharray="2 6" />
+          <XAxis
+            dataKey="label"
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            interval={0}
+            angle={-16}
+            textAnchor="end"
+            height={60}
+            axisLine={{ stroke: themeColor.border }}
+            tickLine={{ stroke: themeColor.border }}
+          />
+          <YAxis
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"Fira Code\", monospace" }}
+            tickFormatter={(value) => `${value.toFixed(1)}%`}
+            width={64}
+            axisLine={{ stroke: themeColor.border }}
+            tickLine={{ stroke: themeColor.border }}
+            label={yAxisLabel ? { value: yAxisLabel, angle: -90, position: "insideLeft", fill: themeColor.chartAxis } : undefined}
+          />
+          <ReferenceLine y={0} stroke={themeColor.chartReference} />
           <Tooltip
             content={({ active, payload, label }) => {
               const row = payload?.[1]?.payload ?? payload?.[0]?.payload;
@@ -250,7 +277,7 @@ export function WaterfallChart(props: {
             }}
           />
           <Bar dataKey="base" stackId="waterfall" fill="transparent" isAnimationActive={false} />
-          <Bar dataKey="size" stackId="waterfall" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+          <Bar dataKey="size" stackId="waterfall" radius={[0, 0, 0, 0]} isAnimationActive={false}>
             {data.map((entry) => (
               <Cell key={entry.label} fill={entry.color} />
             ))}
@@ -282,9 +309,10 @@ export function WaterfallChart(props: {
                       x={x + width / 2}
                       y={primaryY}
                       textAnchor="middle"
-                      fill="#0f172a"
+                      fill={themeColor.textPrimary}
                       fontSize={12}
                       fontWeight={700}
+                      fontFamily="Fira Code, monospace"
                     >
                       {row.displayValue}
                     </text>
@@ -293,8 +321,9 @@ export function WaterfallChart(props: {
                         x={x + width / 2}
                         y={secondaryY}
                         textAnchor="middle"
-                        fill="#64748b"
+                        fill={themeColor.textSecondary}
                         fontSize={11}
+                        fontFamily="Fira Code, monospace"
                       >
                         {row.localReturnLabel}
                       </text>
@@ -347,7 +376,7 @@ export function DonutChart(props: {
               <Cell key={row.label} fill={FALLBACK_COLORS[index % FALLBACK_COLORS.length]} />
             ))}
           </Pie>
-          <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" fill="#0f172a" fontSize={16} fontWeight={700}>
+          <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" fill={themeColor.textPrimary} fontSize={16} fontWeight={700} fontFamily="Fira Code, monospace">
             {centerLabel}
           </text>
         </PieChart>

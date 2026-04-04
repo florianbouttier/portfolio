@@ -730,8 +730,14 @@ export default function App() {
   ].filter(Boolean) as Array<{ value: string; label: string; color: string; dash: "dot" | "dash"; y: number }>;
   const pageTitle = "Portfolio monitoring";
   const pageSubtitle = "Florian Bouttier";
-  const focusAccountNote = benchmarkEnabled ? `${benchmarkSymbol} overlay on` : "Benchmark overlay off";
+  const focusAccountNote = benchmarkEnabled ? `Benchmark ${benchmarkSymbol}` : "Benchmark off";
   const pageKicker = view === "dashboard" ? "Dashboard" : view === "focus" ? "Today focus" : "Documentation";
+  const pageWindowLabel =
+    view === "focus"
+      ? `Focus ${focusSelectedDate}`
+      : view === "dashboard"
+        ? `${start || "..."} -> ${end || "..."}`
+        : null;
 
   return (
     <div className="app-shell bg-background text-text-primary">
@@ -781,27 +787,32 @@ export default function App() {
                 <h1>{pageTitle}</h1>
                 <p>{pageSubtitle}</p>
               </div>
+              <div className="page-header-meta">
+                <span className="panel-badge">Account {account}</span>
+                {pageWindowLabel ? <span className="panel-badge">{pageWindowLabel}</span> : null}
+                <span className="panel-badge">{benchmarkEnabled ? `${benchmarkSymbol} on` : "Benchmark off"}</span>
+              </div>
             </header>
 
             {view === "dashboard" ? (
             <section className="return-strip">
                 <div className="hero-kpi">
-                  <span>Portfolio return</span>
+                  <span>Portfolio local return</span>
                   <strong>{signedPct(cumulativeReturn)}</strong>
                   <small>{account} · local return · FX excluded</small>
                 </div>
                 <div className="hero-kpi">
-                  <span>{benchmarkSymbol} return</span>
+                  <span>{benchmarkSymbol} local return</span>
                   <strong>{signedPct(benchmarkCumulativeReturn)}</strong>
                   <small>same timing · benchmark local currency</small>
                 </div>
                 <div className={`hero-kpi ${deltaClass(cumulativeGap)}`}>
-                  <span>Excess return</span>
+                  <span>Excess vs benchmark</span>
                   <strong>{signedPct(cumulativeGap)}</strong>
                   <small>portfolio - benchmark · FX excluded</small>
                 </div>
                 <div className={`hero-kpi ${deltaClass(dashboardFxImpact)}`}>
-                  <span>FX effect</span>
+                  <span>FX translation</span>
                   <strong>{signedPct(dashboardFxImpact)}</strong>
                   <small>{signedNum(currencyImpact?.total_fx_pnl_base ?? 0)} EUR on selected period</small>
                 </div>
