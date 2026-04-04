@@ -301,84 +301,221 @@ export function CompositionChangeBarChart(props: {
     return <EmptyChart height={height} message="No composition change dates available for this range." />;
   }
 
+  const viewWidth = 1080;
+  const viewHeight = 520;
+  const chartLeft = 78;
+  const chartRight = 32;
+  const chartTop = 24;
+  const chartBottom = 58;
+  const chartWidth = viewWidth - chartLeft - chartRight;
+  const chartHeight = viewHeight - chartTop - chartBottom;
+  const columnGap = data.length > 1 ? chartWidth / (data.length - 1) : 0;
+  const barWidth = Math.min(132, Math.max(92, chartWidth / Math.max(data.length * 2.8, 1)));
+  const labelColor = "#F8FAFC";
+
+  const pctToY = (pct: number) => chartTop + chartHeight * (1 - pct / 100);
+  const formatWeightLabel = (value: number) => `${value >= 10 ? value.toFixed(0) : value.toFixed(1)}%`;
+  const xPositions = data.map((_, index) =>
+    data.length === 1 ? chartLeft + chartWidth / 2 : chartLeft + columnGap * index
+  );
+
+  const segmentsByDate = data.map((row) => {
+    let running = 0;
+    return keys.map((key, index) => {
+      const value = defaultNumber(row[key]);
+      const start = running;
+      running += value;
+      return {
+        date: String(row.date ?? ""),
+        key,
+        value,
+        start,
+        end: running,
+        color: COMPOSITION_COLORS[index % COMPOSITION_COLORS.length],
+      };
+    });
+  });
+
+  const gridTicks = [0, 25, 50, 75, 100];
+  const flowPaths = segmentsByDate.flatMap((segments, index) => {
+    if (index === segmentsByDate.length - 1) return [];
+    const nextSegments = segmentsByDate[index + 1];
+    const currentCenter = xPositions[index];
+    const nextCenter = xPositions[index + 1];
+    const currentRight = currentCenter + barWidth / 2;
+    const nextLeft = nextCenter - barWidth / 2;
+    const controlOffset = (nextLeft - currentRight) * 0.42;
+
+    return segments
+      .map((segment, segmentIndex) => {
+        const nextSegment = nextSegments[segmentIndex];
+        if (!nextSegment || (segment.value <= 0.01 && nextSegment.value <= 0.01)) {
+          return null;
+        }
+
+        const leftTop = pctToY(segment.end);
+        const leftBottom = pctToY(segment.start);
+        const rightTop = pctToY(nextSegment.end);
+        const rightBottom = pctToY(nextSegment.start);
+
+        const d = [
+          `M ${currentRight} ${leftTop}`,
+          `C ${currentRight + controlOffset} ${leftTop}, ${nextLeft - controlOffset} ${rightTop}, ${nextLeft} ${rightTop}`,
+          `L ${nextLeft} ${rightBottom}`,
+          `C ${nextLeft - controlOffset} ${rightBottom}, ${currentRight + controlOffset} ${leftBottom}, ${currentRight} ${leftBottom}`,
+          "Z",
+        ].join(" ");
+
+        return {
+          key: `${segment.date}-${nextSegment.date}-${segment.key}`,
+          d,
+          color: segment.color,
+          emphasis:
+            selectedDate && segment.date !== selectedDate && nextSegment.date !== selectedDate ? 0.12 : 0.22,
+        };
+      })
+      .filter(Boolean) as Array<{ key: string; d: string; color: string; emphasis: number }>;
+  });
+
   return (
     <div style={{ width: "100%", height }}>
-      <ResponsiveContainer>
-        <BarChart
-          data={data}
-          margin={{ top: 20, right: 20, bottom: 20, left: 8 }}
-          maxBarSize={96}
-          onMouseMove={(state: { activeLabel?: string }) => {
-            if (state?.activeLabel && onActiveDateChange) {
-              onActiveDateChange(state.activeLabel);
-            }
-          }}
-          onClick={(state: { activeLabel?: string }) => {
-            if (state?.activeLabel && onActiveDateChange) {
-              onActiveDateChange(state.activeLabel);
-            }
-          }}
-        >
-          <CartesianGrid stroke={themeColor.chartGrid} strokeDasharray="2 6" />
-          <XAxis
-            dataKey="date"
-            minTickGap={24}
-            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
-            tickFormatter={dateFormatter}
-            axisLine={{ stroke: themeColor.border }}
-            tickLine={{ stroke: themeColor.border }}
-          />
-          <YAxis
-            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
-            tickFormatter={(value) => `${value.toFixed(0)}%`}
-            width={56}
-            domain={[0, 100]}
-            axisLine={{ stroke: themeColor.border }}
-            tickLine={{ stroke: themeColor.border }}
-          />
-          <Tooltip
-            content={({ active, payload, label }) => {
-              if (!active || !payload?.length) return null;
-              const rows = [...payload]
-                .map((entry) => ({
-                  label: String(entry.name ?? entry.dataKey ?? ""),
-                  value: defaultNumber(entry.value),
-                  color: entry.color ?? themeColor.chart1,
-                }))
-                .filter((entry) => entry.value > 0.01)
-                .sort((a, b) => b.value - a.value);
-              return renderTooltipCard(
-                typeof label === "string" && dateFormatter ? dateFormatter(label) : String(label ?? ""),
-                rows.map((row) => (
-                  <div key={row.label}>
-                    <span style={{ color: row.color, fontWeight: 700 }}>{row.label}:</span> {row.value.toFixed(2)}%
-                  </div>
-                ))
-              );
-            }}
-          />
-          {keys.map((key, index) => (
-            <Bar
-              key={key}
-              dataKey={key}
-              name={key}
-              stackId="composition"
-              fill={COMPOSITION_COLORS[index % COMPOSITION_COLORS.length]}
-              isAnimationActive={false}
-              stroke={themeColor.panel}
-              strokeWidth={0.8}
-            />
-          ))}
-          {selectedDate ? (
-            <ReferenceLine
-              x={selectedDate}
-              stroke={themeColor.textPrimary}
-              strokeDasharray="4 4"
-              ifOverflow="extendDomain"
-            />
-          ) : null}
-        </BarChart>
-      </ResponsiveContainer>
+      <svg
+        viewBox={`0 0 ${viewWidth} ${viewHeight}`}
+        style={{ width: "100%", height: "100%", display: "block" }}
+        role="img"
+        aria-label="Portfolio composition flow chart"
+      >
+        {gridTicks.map((tick) => {
+          const y = pctToY(tick);
+          return (
+            <g key={tick}>
+              <line x1={chartLeft} x2={viewWidth - chartRight} y1={y} y2={y} stroke={themeColor.chartGrid} strokeDasharray="2 6" />
+              <text
+                x={chartLeft - 10}
+                y={y + 4}
+                textAnchor="end"
+                fill={themeColor.chartAxis}
+                fontSize={12}
+                fontFamily="IBM Plex Mono, monospace"
+              >
+                {tick}%
+              </text>
+            </g>
+          );
+        })}
+
+        {flowPaths.map((path) => (
+          <path key={path.key} d={path.d} fill={path.color} opacity={path.emphasis} />
+        ))}
+
+        {segmentsByDate.map((segments, dateIndex) => {
+          const centerX = xPositions[dateIndex];
+          const left = centerX - barWidth / 2;
+          const date = String(data[dateIndex]?.date ?? "");
+          const isSelected = selectedDate === date;
+
+          return (
+            <g key={date}>
+              {segments
+                .filter((segment) => segment.value > 0.01)
+                .map((segment) => {
+                  const top = pctToY(segment.end);
+                  const bottom = pctToY(segment.start);
+                  const segmentHeight = bottom - top;
+                  const shouldShowFullLabel = isSelected && segmentHeight >= 34;
+                  const shouldShowShortLabel = !shouldShowFullLabel && ((isSelected && segmentHeight >= 22) || (!isSelected && segmentHeight >= 28 && segment.value >= 7));
+                  return (
+                    <g key={`${date}-${segment.key}`}>
+                      <rect
+                        x={left}
+                        y={top}
+                        width={barWidth}
+                        height={Math.max(segmentHeight, 0)}
+                        fill={segment.color}
+                        stroke={themeColor.panel}
+                        strokeWidth={1}
+                        rx={0}
+                      />
+                      {shouldShowFullLabel ? (
+                        <>
+                          <text
+                            x={centerX}
+                            y={top + segmentHeight / 2 - 6}
+                            textAnchor="middle"
+                            fill={labelColor}
+                            fontSize={11}
+                            fontWeight={700}
+                            fontFamily="IBM Plex Mono, monospace"
+                          >
+                            {segment.key}
+                          </text>
+                          <text
+                            x={centerX}
+                            y={top + segmentHeight / 2 + 10}
+                            textAnchor="middle"
+                            fill={labelColor}
+                            fontSize={11}
+                            fontFamily="IBM Plex Mono, monospace"
+                          >
+                            {formatWeightLabel(segment.value)}
+                          </text>
+                        </>
+                      ) : null}
+                      {shouldShowShortLabel ? (
+                        <text
+                          x={centerX}
+                          y={top + segmentHeight / 2 + 4}
+                          textAnchor="middle"
+                          fill={labelColor}
+                          fontSize={10}
+                          fontWeight={700}
+                          fontFamily="IBM Plex Mono, monospace"
+                        >
+                          {formatWeightLabel(segment.value)}
+                        </text>
+                      ) : null}
+                    </g>
+                  );
+                })}
+
+              {isSelected ? (
+                <rect
+                  x={left - 5}
+                  y={chartTop}
+                  width={barWidth + 10}
+                  height={chartHeight}
+                  fill="none"
+                  stroke={themeColor.textPrimary}
+                  strokeDasharray="4 4"
+                  strokeWidth={1.2}
+                />
+              ) : null}
+
+              <text
+                x={centerX}
+                y={viewHeight - 20}
+                textAnchor="middle"
+                fill={themeColor.chartAxis}
+                fontSize={12}
+                fontFamily="IBM Plex Mono, monospace"
+              >
+                {dateFormatter ? dateFormatter(date) : date}
+              </text>
+
+              <rect
+                x={dateIndex === 0 ? chartLeft : centerX - columnGap / 2}
+                y={chartTop}
+                width={dateIndex === 0 || dateIndex === data.length - 1 ? columnGap / 2 + barWidth / 2 : columnGap}
+                height={chartHeight + 32}
+                fill="transparent"
+                style={{ cursor: "pointer" }}
+                onMouseEnter={() => onActiveDateChange?.(date)}
+                onClick={() => onActiveDateChange?.(date)}
+              />
+            </g>
+          );
+        })}
+      </svg>
     </div>
   );
 }

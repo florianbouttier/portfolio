@@ -32,9 +32,9 @@ import type {
   WindowImpactResponse,
   ValueBreakdownRow,
 } from "./types";
-import { CompositionChangeBarChart, DonutChart, MultiLineChart, WaterfallChart } from "./components/charts";
+import { CompositionChangeBarChart, MultiLineChart, WaterfallChart } from "./components/charts";
 import performanceMethodologyMarkdown from "./docs/performance-methodology.md?raw";
-import { compositionPalette, themeColor } from "./theme";
+import { themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
 
 const DEFAULT_BENCHMARK_SYMBOL = "SPY";
@@ -1285,41 +1285,25 @@ export default function App() {
           <div className="panel-head">
             <div>
               <span className="panel-kicker">Composition</span>
-              <h2>Portfolio versions on change dates</h2>
+              <h2>Portfolio flow across change dates</h2>
             </div>
-            <div className="panel-badge">{compositionChanges.dates.length} portfolio snapshots</div>
+            <div className="panel-badge">
+              {compositionChanges.dates.length} snapshots · focus {activeCompositionLabel} · {activeCompositionSnapshot.length} lines
+            </div>
           </div>
           <div className="focus-impact-note">
             <span className="status-pill">Only the initial portfolio and real trade-change dates are shown</span>
-            <span className="status-pill">Hover or click a date to inspect the exact mix below</span>
+            <span className="status-pill">Same names flow across dates, so weight changes stay readable</span>
+            <span className="status-pill">Hover a date to expand labels inside the selected column</span>
           </div>
           <CompositionChangeBarChart
-            height={330}
+            height={470}
             data={compositionChanges.rows}
             keys={compositionChanges.symbols}
             selectedDate={activeCompositionDate}
             dateFormatter={formatShortDate}
             onActiveDateChange={setActiveCompositionDate}
           />
-
-          <div className="composition-detail-grid">
-            <article className="panel panel-inner composition-detail-panel">
-              <div className="panel-head">
-                <div>
-                  <span className="panel-kicker">Selected portfolio</span>
-                  <h2>{activeCompositionLabel}</h2>
-                </div>
-                <div className="panel-badge">{activeCompositionSnapshot.length} sleeves shown</div>
-              </div>
-              <DonutChart
-                height={300}
-                rows={activeCompositionSnapshot}
-                centerLabel={activeCompositionDate ? formatShortDate(activeCompositionDate) : "..."}
-                showSliceLabels={false}
-                palette={compositionPalette}
-              />
-            </article>
-          </div>
         </section>
 
         <section className="panel">
