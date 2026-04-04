@@ -18,9 +18,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { chartPalette, themeColor } from "../theme";
+import { chartPalette, compositionPalette, themeColor } from "../theme";
 
 const FALLBACK_COLORS = [...chartPalette];
+const COMPOSITION_COLORS = [...compositionPalette];
 
 function defaultNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
@@ -306,6 +307,7 @@ export function CompositionChangeBarChart(props: {
         <BarChart
           data={data}
           margin={{ top: 20, right: 20, bottom: 20, left: 8 }}
+          maxBarSize={96}
           onMouseMove={(state: { activeLabel?: string }) => {
             if (state?.activeLabel && onActiveDateChange) {
               onActiveDateChange(state.activeLabel);
@@ -355,20 +357,16 @@ export function CompositionChangeBarChart(props: {
               );
             }}
           />
-          <Legend wrapperStyle={{ paddingTop: 12 }} />
           {keys.map((key, index) => (
             <Bar
               key={key}
               dataKey={key}
               name={key}
               stackId="composition"
-              fill={key === "Other" ? themeColor.textSecondary : FALLBACK_COLORS[index % FALLBACK_COLORS.length]}
+              fill={COMPOSITION_COLORS[index % COMPOSITION_COLORS.length]}
               isAnimationActive={false}
-              stroke={
-                selectedDate
-                  ? "transparent"
-                  : undefined
-              }
+              stroke={themeColor.panel}
+              strokeWidth={0.8}
             />
           ))}
           {selectedDate ? (
@@ -523,8 +521,9 @@ export function DonutChart(props: {
   rows: Array<{ label: string; value: number }>;
   centerLabel: string;
   showSliceLabels?: boolean;
+  palette?: readonly string[];
 }) {
-  const { centerLabel, height, rows, showSliceLabels = true } = props;
+  const { centerLabel, height, rows, showSliceLabels = true, palette = FALLBACK_COLORS } = props;
   const filtered = rows.filter((row) => row.value > 0);
   if (filtered.length === 0) {
     return <EmptyChart height={height} message="No allocation snapshot available for this range." />;
@@ -538,7 +537,7 @@ export function DonutChart(props: {
             content={({ active, payload }) => {
               const row = payload?.[0]?.payload;
               if (!active || !row) return null;
-              return renderTooltipCard(String(row.name ?? ""), [<div key="value">{row.value.toFixed(2)}</div>]);
+              return renderTooltipCard(String(row.name ?? ""), [<div key="value">{row.value.toFixed(2)}%</div>]);
             }}
           />
           <Legend />
@@ -553,7 +552,7 @@ export function DonutChart(props: {
             isAnimationActive={false}
           >
             {filtered.map((row, index) => (
-              <Cell key={row.label} fill={FALLBACK_COLORS[index % FALLBACK_COLORS.length]} />
+              <Cell key={row.label} fill={palette[index % palette.length]} />
             ))}
           </Pie>
           <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" fill={themeColor.textPrimary} fontSize={16} fontWeight={700} fontFamily="IBM Plex Mono, monospace">

@@ -37,3 +37,18 @@ export const chartPalette = [
   themeColor.accentOrange,
   themeColor.textSecondary,
 ] as const;
+
+export const compositionPalette = [
+  "var(--color-composition-1)",
+  "var(--color-composition-2)",
+  "var(--color-composition-3)",
+  "var(--color-composition-4)",
+  "var(--color-composition-5)",
+  "var(--color-composition-6)",
+  "var(--color-composition-7)",
+  "var(--color-composition-8)",
+  "var(--color-composition-9)",
+  "var(--color-composition-10)",
+  "var(--color-composition-11)",
+  "var(--color-composition-12)",
+] as const;

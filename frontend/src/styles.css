@@ -27,6 +27,18 @@
   --color-chart-5: #D97706;
   --color-chart-6: #DC2626;
   --color-chart-7: #4F46E5;
+  --color-composition-1: #2563EB;
+  --color-composition-2: #0F766E;
+  --color-composition-3: #7C3AED;
+  --color-composition-4: #D97706;
+  --color-composition-5: #16A34A;
+  --color-composition-6: #DB2777;
+  --color-composition-7: #4F46E5;
+  --color-composition-8: #C2410C;
+  --color-composition-9: #0891B2;
+  --color-composition-10: #65A30D;
+  --color-composition-11: #A855F7;
+  --color-composition-12: #64748B;
 
   --radius-hero: 12px;
   --radius-panel: 12px;
@@ -647,17 +659,12 @@ select:focus,
 
 .composition-detail-grid {
   display: grid;
-  grid-template-columns: minmax(320px, 0.95fr) minmax(280px, 0.65fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 16px;
 }
 
 .composition-detail-panel {
   margin-top: 0;
-}
-
-.composition-breakdown-table {
-  min-width: 100%;
 }
 
 .donut-grid {

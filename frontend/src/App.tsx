@@ -34,7 +34,7 @@ import type {
 } from "./types";
 import { CompositionChangeBarChart, DonutChart, MultiLineChart, WaterfallChart } from "./components/charts";
 import performanceMethodologyMarkdown from "./docs/performance-methodology.md?raw";
-import { themeColor } from "./theme";
+import { compositionPalette, themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
 
 const DEFAULT_BENCHMARK_SYMBOL = "SPY";
@@ -170,8 +170,6 @@ type CompositionChangeDataset = {
   snapshotsByDate: Record<string, CompositionDonutRow[]>;
 };
 
-const MAX_COMPOSITION_SEGMENTS = 7;
-
 function buildCompositionChangeDataset(
   rows: PortfolioCompositionResponse["rows"],
   activityRows: PortfolioActivityResponse["rows"]
@@ -200,37 +198,29 @@ function buildCompositionChangeDataset(
       displayDates.flatMap((date) => Array.from((weightsByDate.get(date) ?? new Map<string, number>()).keys()))
     )
   );
+  const lastDate = displayDates[displayDates.length - 1];
   const rankedSymbols = allSymbols
     .map((symbol) => ({
       symbol,
+      finalWeight: weightsByDate.get(lastDate)?.get(symbol) ?? 0,
       maxWeight: displayDates.reduce(
         (currentMax, date) => Math.max(currentMax, (weightsByDate.get(date)?.get(symbol) ?? 0)),
         0
       ),
     }))
-    .sort((a, b) => b.maxWeight - a.maxWeight);
+    .sort((a, b) => b.finalWeight - a.finalWeight || b.maxWeight - a.maxWeight);
 
-  const keptSymbols = rankedSymbols.slice(0, MAX_COMPOSITION_SEGMENTS).map((item) => item.symbol);
-  const hasOther = rankedSymbols.length > MAX_COMPOSITION_SEGMENTS;
-  const symbols = hasOther ? [...keptSymbols, "Other"] : keptSymbols;
+  const symbols = rankedSymbols.map((item) => item.symbol);
 
   const snapshotsByDate = Object.fromEntries(
     displayDates.map((date) => {
       const snapshot = weightsByDate.get(date) ?? new Map<string, number>();
-      const rowsForDate = keptSymbols
+      const rowsForDate = symbols
         .map((symbol) => ({
           label: symbol,
           value: snapshot.get(symbol) ?? 0,
         }))
         .filter((row) => row.value > 0.01);
-      if (hasOther) {
-        const otherValue = Array.from(snapshot.entries())
-          .filter(([symbol]) => !keptSymbols.includes(symbol))
-          .reduce((sum, [, value]) => sum + value, 0);
-        if (otherValue > 0.01) {
-          rowsForDate.push({ label: "Other", value: otherValue });
-        }
-      }
       rowsForDate.sort((a, b) => b.value - a.value);
       return [date, rowsForDate];
     })
@@ -1301,8 +1291,7 @@ export default function App() {
           </div>
           <div className="focus-impact-note">
             <span className="status-pill">Only the initial portfolio and real trade-change dates are shown</span>
-            <span className="status-pill">Hover or click a bar to inspect the portfolio below</span>
-            <span className="status-pill">Small weights are grouped into Other when needed</span>
+            <span className="status-pill">Hover or click a date to inspect the exact mix below</span>
           </div>
           <CompositionChangeBarChart
             height={330}
@@ -1327,34 +1316,8 @@ export default function App() {
                 rows={activeCompositionSnapshot}
                 centerLabel={activeCompositionDate ? formatShortDate(activeCompositionDate) : "..."}
                 showSliceLabels={false}
+                palette={compositionPalette}
               />
-            </article>
-
-            <article className="panel panel-inner composition-detail-panel">
-              <div className="panel-head">
-                <div>
-                  <span className="panel-kicker">Breakdown</span>
-                  <h2>Weights on selected date</h2>
-                </div>
-              </div>
-              <div className="table-wrap">
-                <table className="data-table composition-breakdown-table">
-                  <thead>
-                    <tr>
-                      <th>Symbol</th>
-                      <th>Weight</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeCompositionSnapshot.map((row) => (
-                      <tr key={`${activeCompositionDate}-${row.label}`}>
-                        <td>{row.label}</td>
-                        <td>{row.value.toFixed(2)}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             </article>
           </div>
         </section>
