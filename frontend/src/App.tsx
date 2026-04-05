@@ -1291,11 +1291,6 @@ export default function App() {
               {compositionChanges.dates.length} snapshots · focus {activeCompositionLabel} · {activeCompositionSnapshot.length} lines
             </div>
           </div>
-          <div className="focus-impact-note">
-            <span className="status-pill">Only the initial portfolio and real trade-change dates are shown</span>
-            <span className="status-pill">Same names flow across dates, so weight changes stay readable</span>
-            <span className="status-pill">Hover a date to expand labels inside the selected column</span>
-          </div>
           <CompositionChangeBarChart
             height={470}
             data={compositionChanges.rows}

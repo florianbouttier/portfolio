@@ -310,7 +310,7 @@ export function CompositionChangeBarChart(props: {
   const chartWidth = viewWidth - chartLeft - chartRight;
   const chartHeight = viewHeight - chartTop - chartBottom;
   const columnGap = data.length > 1 ? chartWidth / (data.length - 1) : 0;
-  const barWidth = Math.min(132, Math.max(92, chartWidth / Math.max(data.length * 2.8, 1)));
+  const barWidth = Math.min(148, Math.max(96, chartWidth / Math.max(data.length * 2.65, 1)));
   const labelColor = "#F8FAFC";
 
   const pctToY = (pct: number) => chartTop + chartHeight * (1 - pct / 100);
@@ -422,8 +422,10 @@ export function CompositionChangeBarChart(props: {
                   const top = pctToY(segment.end);
                   const bottom = pctToY(segment.start);
                   const segmentHeight = bottom - top;
-                  const shouldShowFullLabel = isSelected && segmentHeight >= 34;
-                  const shouldShowShortLabel = !shouldShowFullLabel && ((isSelected && segmentHeight >= 22) || (!isSelected && segmentHeight >= 28 && segment.value >= 7));
+                  const showSelectedFull = isSelected && segmentHeight >= 18;
+                  const showSelectedCompact = !showSelectedFull && isSelected && segmentHeight >= 12;
+                  const showUnselectedPct = !isSelected && segmentHeight >= 26 && segment.value >= 7;
+                  const fullLabel = `${segment.key} ${formatWeightLabel(segment.value)}`;
                   return (
                     <g key={`${date}-${segment.key}`}>
                       <rect
@@ -436,38 +438,40 @@ export function CompositionChangeBarChart(props: {
                         strokeWidth={1}
                         rx={0}
                       />
-                      {shouldShowFullLabel ? (
-                        <>
-                          <text
-                            x={centerX}
-                            y={top + segmentHeight / 2 - 6}
-                            textAnchor="middle"
-                            fill={labelColor}
-                            fontSize={11}
-                            fontWeight={700}
-                            fontFamily="IBM Plex Mono, monospace"
-                          >
-                            {segment.key}
-                          </text>
-                          <text
-                            x={centerX}
-                            y={top + segmentHeight / 2 + 10}
-                            textAnchor="middle"
-                            fill={labelColor}
-                            fontSize={11}
-                            fontFamily="IBM Plex Mono, monospace"
-                          >
-                            {formatWeightLabel(segment.value)}
-                          </text>
-                        </>
-                      ) : null}
-                      {shouldShowShortLabel ? (
+                      {showSelectedFull ? (
                         <text
                           x={centerX}
                           y={top + segmentHeight / 2 + 4}
                           textAnchor="middle"
                           fill={labelColor}
-                          fontSize={10}
+                          fontSize={segmentHeight >= 26 ? 10.5 : 9.25}
+                          fontWeight={700}
+                          fontFamily="IBM Plex Mono, monospace"
+                          letterSpacing={segmentHeight >= 26 ? 0 : -0.1}
+                        >
+                          {fullLabel}
+                        </text>
+                      ) : null}
+                      {showSelectedCompact ? (
+                        <text
+                          x={centerX}
+                          y={top + segmentHeight / 2 + 4}
+                          textAnchor="middle"
+                          fill={labelColor}
+                          fontSize={9}
+                          fontWeight={700}
+                          fontFamily="IBM Plex Mono, monospace"
+                        >
+                          {formatWeightLabel(segment.value)}
+                        </text>
+                      ) : null}
+                      {showUnselectedPct ? (
+                        <text
+                          x={centerX}
+                          y={top + segmentHeight / 2 + 4}
+                          textAnchor="middle"
+                          fill={labelColor}
+                          fontSize={9}
                           fontWeight={700}
                           fontFamily="IBM Plex Mono, monospace"
                         >
