@@ -15,7 +15,7 @@ include .env
 export
 endif
 
-.PHONY: install setup backend-install frontend-install ingest test run stop backend frontend allocate ibkr-sync ibkr-live expose install-cloudflared prod-build prod-backend prod-tunnel prod-install-launchd prod-enable prod-disable prod-backend-install-launchd prod-backend-enable prod-backend-disable prod-ibkr-sync-install-launchd prod-ibkr-sync-enable prod-ibkr-sync-disable
+.PHONY: install setup backend-install frontend-install ingest test run stop backend frontend allocate ibkr-sync ibkr-live expose install-cloudflared prod-build prod-backend prod-tunnel prod-install-launchd prod-enable prod-disable prod-backend-install-launchd prod-backend-enable prod-backend-disable prod-ibkr-sync-install-launchd prod-ibkr-sync-enable prod-ibkr-sync-disable prod-healthcheck prod-healthcheck-install-launchd prod-healthcheck-enable prod-healthcheck-disable
 
 install: setup
 
@@ -90,6 +90,18 @@ prod-ibkr-sync-enable:
 
 prod-ibkr-sync-disable:
 	@./scripts/unload_ibkr_sync_launch_agent.sh
+
+prod-healthcheck:
+	@./scripts/prod_healthcheck.sh
+
+prod-healthcheck-install-launchd:
+	@./scripts/install_healthcheck_launch_agent.sh
+
+prod-healthcheck-enable:
+	@./scripts/load_healthcheck_launch_agent.sh
+
+prod-healthcheck-disable:
+	@./scripts/unload_healthcheck_launch_agent.sh
 
 allocate:
 	cd backend && ../$(VENV)/bin/python scripts/portfolio_allocation.py --amount 1000 --currency EUR --symbols AAPL,MSFT,NVDA
