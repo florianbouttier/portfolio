@@ -25,5 +25,5 @@ echo "Building frontend bundle for production"
 (
   cd "$ROOT_DIR/frontend"
   export PATH="$NODE_BIN_DIR:$PATH"
-  exec "$NPM" run build
+  exec "$NPM" run build -- --emptyOutDir=false
 )
