@@ -51,4 +51,5 @@ export const compositionPalette = [
   "var(--color-composition-10)",
   "var(--color-composition-11)",
   "var(--color-composition-12)",
+  "var(--color-composition-13)",
 ] as const;

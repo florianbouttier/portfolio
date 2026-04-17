@@ -552,7 +552,7 @@ export function WaterfallChart(props: {
       ...point,
       base,
       size,
-      color: point.delta >= 0 ? "#22c55e" : "#f43f5e",
+      color: point.delta >= 0 ? themeColor.success : themeColor.error,
       next,
     };
     running = next;

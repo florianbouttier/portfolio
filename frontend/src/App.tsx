@@ -1317,9 +1317,9 @@ export default function App() {
             }))}
             xKey="date"
             lines={[
-              { key: "portfolio", name: `${account} drawdown`, color: themeColor.error, strokeWidth: 2.5 },
+              { key: "portfolio", name: `${account} drawdown`, color: themeColor.chart1, strokeWidth: 2.5 },
               ...(benchmarkEnabled
-                ? [{ key: "benchmark", name: `${benchmarkSymbol} drawdown`, color: themeColor.warning, strokeWidth: 2 }]
+                ? [{ key: "benchmark", name: `${benchmarkSymbol} drawdown`, color: themeColor.chart6, strokeWidth: 2 }]
                 : []),
             ]}
             xTickFormatter={formatShortDate}
