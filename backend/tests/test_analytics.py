@@ -230,6 +230,8 @@ def test_currency_impact_decomposes_local_and_fx(isolated_env: None) -> None:
     assert row["local_pnl_base"] == pytest.approx(18.5, rel=1e-9)
     assert row["fx_pnl_base"] == pytest.approx(11.5, rel=1e-9)
     assert row["total_pnl_base"] == pytest.approx(30.0, rel=1e-9)
+    assert payload["total_local_return"] == pytest.approx(0.2, rel=1e-9)
+    assert payload["total_fx_impact_return"] == pytest.approx((30.0 / 90.0) - 0.2, rel=1e-9)
     assert payload["total_return"] == pytest.approx(30.0 / 90.0, rel=1e-9)
 
 
@@ -328,6 +330,147 @@ def test_window_impact_keeps_mid_window_buys_and_reconciles_currency_impact(isol
     )
     assert window_payload["total_local_pnl_base"] == pytest.approx(currency_payload["total_local_pnl_base"], rel=1e-9)
     assert window_payload["total_local_return"] == pytest.approx(-0.1, rel=1e-9)
+
+
+def test_window_impact_links_mid_window_buys_to_portfolio_twr(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 1), date(2024, 1, 2)],
+            "account": ["CTO", "CTO", "CTO"],
+            "symbol": ["", "AAA", "BBB"],
+            "action": ["DEPOSIT", "BUY", "BUY"],
+            "quantity": [0.0, 10.0, 10.0],
+            "price": [0.0, 10.0, 10.0],
+            "currency": ["USD", "USD", "USD"],
+            "fees": [0.0, 0.0, 0.0],
+            "fx_rate": [1.0, 1.0, 1.0],
+            "amount": [200.0, None, None],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    prices = pl.DataFrame(
+        {
+            "date": [
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+            ],
+            "symbol": ["AAA", "AAA", "AAA", "BBB", "BBB", "BBB", "USDEUR=X", "USDEUR=X", "USDEUR=X"],
+            "close": [10.0, 10.0, 10.0, 0.0, 10.0, 20.0, 0.9, 0.9, 0.9],
+            "currency": ["USD", "USD", "USD", "USD", "USD", "USD", "EUR", "EUR", "EUR"],
+        }
+    )
+    prices.write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    metrics = engine.metrics("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3))
+    window_payload = engine.window_impact("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3), base_currency="EUR")
+    currency_payload = engine.currency_impact("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3), base_currency="EUR")
+
+    rows = {row["symbol"]: row for row in window_payload["rows"]}
+    assert metrics["twr"] == pytest.approx(0.5, rel=1e-9)
+    assert window_payload["total_local_return"] == pytest.approx(metrics["twr"], rel=1e-9)
+    assert currency_payload["total_local_return"] == pytest.approx(metrics["twr"], rel=1e-9)
+    assert currency_payload["total_return"] == pytest.approx(metrics["twr"], rel=1e-9)
+    assert window_payload["total_local_pnl_base"] == pytest.approx(90.0, rel=1e-9)
+    assert rows["BBB"]["local_pnl_base"] == pytest.approx(90.0, rel=1e-9)
+    assert rows["BBB"]["local_contribution_pct"] == pytest.approx(0.5, rel=1e-9)
+
+
+def test_window_impact_surfaces_cash_tax_as_explicit_row(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 1), date(2024, 1, 2)],
+            "account": ["CTO", "CTO", "CTO"],
+            "symbol": ["", "AAA", ""],
+            "action": ["DEPOSIT", "BUY", "TAX"],
+            "quantity": [0.0, 10.0, 0.0],
+            "price": [0.0, 10.0, 0.0],
+            "currency": ["EUR", "EUR", "EUR"],
+            "fees": [0.0, 0.0, 0.0],
+            "fx_rate": [1.0, 1.0, 1.0],
+            "amount": [100.0, None, -1.0],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 3)],
+            "symbol": ["AAA", "AAA", "AAA"],
+            "close": [10.0, 10.0, 11.0],
+            "currency": ["EUR", "EUR", "EUR"],
+        }
+    ).write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    metrics = engine.metrics("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3))
+    payload = engine.window_impact("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3), base_currency="EUR")
+
+    rows = {row["symbol"]: row for row in payload["rows"]}
+    assert metrics["twr"] == pytest.approx(0.089, rel=1e-9)
+    assert payload["total_local_return"] == pytest.approx(metrics["twr"], rel=1e-9)
+    assert rows["AAA"]["local_contribution_pct"] == pytest.approx(0.1, rel=1e-9)
+    assert rows["Cash tax"]["local_pnl_base"] == pytest.approx(-1.0, rel=1e-9)
+    assert rows["Cash tax"]["local_contribution_pct"] == pytest.approx(-0.011, rel=1e-9)
+
+
+def test_window_impact_keeps_symbol_internal_flow_after_position_is_flat(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [
+                date(2024, 1, 1),
+                date(2024, 1, 1),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+            ],
+            "account": ["CTO", "CTO", "CTO", "CTO", "CTO"],
+            "symbol": ["", "AAA", "BBB", "AAA", "AAA"],
+            "action": ["DEPOSIT", "BUY", "BUY", "SELL", "DIVIDEND"],
+            "quantity": [0.0, 10.0, 10.0, 10.0, 0.0],
+            "price": [0.0, 10.0, 10.0, 10.0, 0.0],
+            "currency": ["EUR", "EUR", "EUR", "EUR", "EUR"],
+            "fees": [0.0, 0.0, 0.0, 0.0, 0.0],
+            "fx_rate": [1.0, 1.0, 1.0, 1.0, 1.0],
+            "amount": [200.0, None, None, None, 5.0],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    pl.DataFrame(
+        {
+            "date": [
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+            ],
+            "symbol": ["AAA", "AAA", "AAA", "BBB", "BBB", "BBB"],
+            "close": [10.0, 10.0, 10.0, 10.0, 10.0, 11.0],
+            "currency": ["EUR", "EUR", "EUR", "EUR", "EUR", "EUR"],
+        }
+    ).write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    metrics = engine.metrics("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3))
+    payload = engine.window_impact("CTO", start=date(2024, 1, 1), end=date(2024, 1, 3), base_currency="EUR")
+
+    rows = {row["symbol"]: row for row in payload["rows"]}
+    assert metrics["twr"] == pytest.approx(0.15, rel=1e-9)
+    assert payload["total_local_return"] == pytest.approx(metrics["twr"], rel=1e-9)
+    assert rows["AAA"]["local_pnl_base"] == pytest.approx(5.0, rel=1e-9)
+    assert rows["AAA"]["local_contribution_pct"] == pytest.approx(0.05, rel=1e-9)
+    assert rows["BBB"]["local_contribution_pct"] == pytest.approx(0.1, rel=1e-9)
 
 
 def test_portfolio_composition_reweights_when_new_symbol_is_bought_without_selling_existing_one(isolated_env: None) -> None:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import json
-from math import sqrt
+from math import prod, sqrt
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -164,6 +164,137 @@ class AnalyticsEngine:
 
     def _investable_transactions(self, account: str | None = None) -> pl.DataFrame:
         return self._transactions(account).filter(_investable_symbol_expr())
+
+    def _empty_window_performance_panel(self) -> pl.DataFrame:
+        return pl.DataFrame(
+            {
+                "date": [],
+                "symbol": [],
+                "currency": [],
+                "value_local": [],
+                "prev_value_local": [],
+                "trade_flow_local": [],
+                "internal_flow_local": [],
+                "local_numerator_local": [],
+                "daily_local_return": [],
+                "fx_rate": [],
+                "prev_fx_rate": [],
+                "value_base": [],
+                "start_value_base": [],
+                "local_step_pnl_base": [],
+                "fx_step_pnl_base": [],
+                "total_step_pnl_base": [],
+            }
+        )
+
+    def _window_cash_internal_flow_panel(
+        self,
+        account: str,
+        start: date,
+        end: date,
+        base_currency: str,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> pl.DataFrame:
+        if include_symbols or exclude_symbols:
+            return self._empty_window_performance_panel()
+
+        tx = self._transactions(account)
+        if tx.is_empty():
+            return self._empty_window_performance_panel()
+
+        cash_flows = (
+            tx.lazy()
+            .with_columns(_investable_symbol_expr().alias("is_investable_symbol"))
+            .filter(
+                (pl.col("date") >= pl.lit(start))
+                & (pl.col("date") <= pl.lit(end))
+                & (~pl.col("is_investable_symbol"))
+                & (pl.col("internal_flow") != 0)
+            )
+            .with_columns(
+                pl.col("currency").fill_null(base_currency.upper()).str.to_uppercase().alias("currency"),
+            )
+            .with_columns(
+                pl.when(pl.col("action").str.to_uppercase() == "TAX")
+                .then(pl.lit("Cash tax"))
+                .when(pl.col("action").str.to_uppercase() == "FEE")
+                .then(pl.lit("Cash fee"))
+                .when(pl.col("action").str.to_uppercase() == "DIVIDEND")
+                .then(pl.lit("Cash dividend"))
+                .when(pl.col("action").str.to_uppercase() == "INTEREST")
+                .then(pl.lit("Cash interest"))
+                .otherwise(pl.lit("Cash flow"))
+                .alias("symbol"),
+            )
+            .group_by(["date", "symbol", "currency"])
+            .agg(pl.sum("internal_flow").alias("internal_flow_local"))
+            .collect()
+        )
+
+        if cash_flows.is_empty():
+            return self._empty_window_performance_panel()
+
+        currencies = cash_flows.get_column("currency").unique().to_list()
+        fx_frames = [
+            self._fx_history_series(currency, base_currency.upper(), start, end).with_columns(
+                pl.lit(currency).alias("currency")
+            )
+            for currency in currencies
+        ]
+        fx_panel = (
+            pl.concat(fx_frames, how="vertical_relaxed")
+            if fx_frames
+            else pl.DataFrame({"date": [], "currency": [], "fx_rate": []})
+        )
+        fx_panel = (
+            fx_panel.lazy()
+            .sort(["currency", "date"])
+            .with_columns(pl.col("fx_rate").shift(1).over("currency").fill_null(pl.col("fx_rate")).alias("prev_fx_rate"))
+            .collect()
+        )
+
+        return (
+            cash_flows.lazy()
+            .join(fx_panel.lazy(), on=["date", "currency"], how="left")
+            .with_columns(
+                pl.col("fx_rate").fill_null(1.0),
+                pl.col("prev_fx_rate").fill_null(pl.col("fx_rate")).fill_null(1.0),
+                pl.lit(0.0).alias("value_local"),
+                pl.lit(0.0).alias("prev_value_local"),
+                pl.lit(0.0).alias("trade_flow_local"),
+                pl.col("internal_flow_local").alias("local_numerator_local"),
+                pl.lit(0.0).alias("daily_local_return"),
+                pl.lit(0.0).alias("value_base"),
+                pl.lit(0.0).alias("start_value_base"),
+            )
+            .with_columns(
+                (pl.col("internal_flow_local") * pl.col("prev_fx_rate")).alias("local_step_pnl_base"),
+                pl.lit(0.0).alias("fx_step_pnl_base"),
+            )
+            .with_columns((pl.col("local_step_pnl_base") + pl.col("fx_step_pnl_base")).alias("total_step_pnl_base"))
+            .select(
+                [
+                    "date",
+                    "symbol",
+                    "currency",
+                    "value_local",
+                    "prev_value_local",
+                    "trade_flow_local",
+                    "internal_flow_local",
+                    "local_numerator_local",
+                    "daily_local_return",
+                    "fx_rate",
+                    "prev_fx_rate",
+                    "value_base",
+                    "start_value_base",
+                    "local_step_pnl_base",
+                    "fx_step_pnl_base",
+                    "total_step_pnl_base",
+                ]
+            )
+            .collect()
+        )
 
     def _positions_latest(self, account: str | None = None) -> pl.DataFrame:
         pos = read_current_positions(account=account)
@@ -447,7 +578,7 @@ class AnalyticsEngine:
         else:
             flow_adjust_expr = pl.col("external_flow")
 
-        return (
+        series = (
             frame
             .with_columns(pl.col("value").shift(1).fill_null(0.0).alias("prev_value"))
             .with_columns(
@@ -464,6 +595,25 @@ class AnalyticsEngine:
                 .otherwise(0.0)
                 .alias("daily_return")
             )
+            .drop(
+                [
+                    col
+                    for col in ["prev_value", "trade_flow"]
+                    if col in columns or col == "prev_value"
+                ]
+            )
+            .collect()
+        )
+        return self._decorate_series_returns(series)
+
+    def _decorate_series_returns(self, series: pl.DataFrame) -> pl.DataFrame:
+        if series.is_empty():
+            return series
+
+        return (
+            series.lazy()
+            .sort("date")
+            .with_columns(pl.col("daily_return").fill_null(0.0))
             .with_columns((pl.col("daily_return") + 1.0).cum_prod().alias("wealth_index"))
             .with_columns(pl.col("wealth_index").cum_max().alias("peak"))
             .with_columns(
@@ -486,13 +636,7 @@ class AnalyticsEngine:
                 .otherwise(0.0)
                 .alias("rolling_sharpe_63")
             )
-            .drop(
-                [
-                    col
-                    for col in ["prev_value", "wealth_index", "peak", "rolling_mean_63", "rolling_std_63", "trade_flow"]
-                    if col in columns or col in ["prev_value", "wealth_index", "peak", "rolling_mean_63", "rolling_std_63"]
-                ]
-            )
+            .drop(["wealth_index", "peak", "rolling_mean_63", "rolling_std_63"], strict=False)
             .collect()
         )
 
@@ -785,26 +929,7 @@ class AnalyticsEngine:
             end=window.end,
         )
         if not symbols:
-            return pl.DataFrame(
-                {
-                    "date": [],
-                    "symbol": [],
-                    "currency": [],
-                    "value_local": [],
-                    "prev_value_local": [],
-                    "trade_flow_local": [],
-                    "internal_flow_local": [],
-                    "local_numerator_local": [],
-                    "daily_local_return": [],
-                    "fx_rate": [],
-                    "prev_fx_rate": [],
-                    "value_base": [],
-                    "start_value_base": [],
-                    "local_step_pnl_base": [],
-                    "fx_step_pnl_base": [],
-                    "total_step_pnl_base": [],
-                }
-            )
+            return self._empty_window_performance_panel()
 
         calendar = _date_range(bounds.start, window.end)
         investable_tx = self._investable_transactions(account)
@@ -829,26 +954,7 @@ class AnalyticsEngine:
 
         prices = self._prices_for_symbols(symbols, bounds.start, window.end, account)
         if prices.is_empty():
-            return pl.DataFrame(
-                {
-                    "date": [],
-                    "symbol": [],
-                    "currency": [],
-                    "value_local": [],
-                    "prev_value_local": [],
-                    "trade_flow_local": [],
-                    "internal_flow_local": [],
-                    "local_numerator_local": [],
-                    "daily_local_return": [],
-                    "fx_rate": [],
-                    "prev_fx_rate": [],
-                    "value_base": [],
-                    "start_value_base": [],
-                    "local_step_pnl_base": [],
-                    "fx_step_pnl_base": [],
-                    "total_step_pnl_base": [],
-                }
-            )
+            return self._empty_window_performance_panel()
 
         price_panel = (
             symbol_frame.lazy()
@@ -905,7 +1011,7 @@ class AnalyticsEngine:
             else pl.DataFrame({"date": [], "currency": [], "fx_rate": []})
         )
 
-        return (
+        panel = (
             qty_daily.lazy()
             .join(price_panel.lazy(), on=["date", "symbol"], how="left")
             .join(flow_panel.lazy(), on=["date", "symbol"], how="left")
@@ -946,10 +1052,7 @@ class AnalyticsEngine:
                 ),
             )
             .with_columns(
-                pl.when(pl.col("prev_value_local") > 0)
-                .then(pl.col("local_numerator_local") * pl.col("prev_fx_rate"))
-                .otherwise(0.0)
-                .alias("local_step_pnl_base"),
+                (pl.col("local_numerator_local") * pl.col("prev_fx_rate")).alias("local_step_pnl_base"),
                 pl.when(pl.col("prev_value_local") > 0)
                 .then(pl.col("value_after_local_local") * (pl.col("fx_rate") - pl.col("prev_fx_rate")))
                 .otherwise(0.0)
@@ -957,8 +1060,107 @@ class AnalyticsEngine:
             )
             .with_columns((pl.col("local_step_pnl_base") + pl.col("fx_step_pnl_base")).alias("total_step_pnl_base"))
             .drop("value_after_local_local")
+            .select(
+                [
+                    "date",
+                    "symbol",
+                    "currency",
+                    "value_local",
+                    "prev_value_local",
+                    "trade_flow_local",
+                    "internal_flow_local",
+                    "local_numerator_local",
+                    "daily_local_return",
+                    "fx_rate",
+                    "prev_fx_rate",
+                    "value_base",
+                    "start_value_base",
+                    "local_step_pnl_base",
+                    "fx_step_pnl_base",
+                    "total_step_pnl_base",
+                ]
+            )
             .collect()
         )
+
+        cash_panel = self._window_cash_internal_flow_panel(
+            account=account,
+            start=window.start,
+            end=window.end,
+            base_currency=base_currency,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
+        if cash_panel.is_empty():
+            return panel
+        return pl.concat([panel, cash_panel], how="vertical_relaxed").sort(["symbol", "date"])
+
+    def _future_link_factors(self, daily_returns: list[float]) -> list[float]:
+        factors = [1.0] * len(daily_returns)
+        future_growth = 1.0
+        for index in range(len(daily_returns) - 1, -1, -1):
+            factors[index] = future_growth
+            future_growth *= 1.0 + float(daily_returns[index])
+        return factors
+
+    def _window_linked_attribution(self, panel: pl.DataFrame) -> dict[str, object]:
+        if panel.is_empty():
+            return {
+                "daily": pl.DataFrame(
+                    {
+                        "date": [],
+                        "prev_total_base": [],
+                        "local_step_pnl_base": [],
+                        "fx_step_pnl_base": [],
+                        "total_step_pnl_base": [],
+                        "daily_local_return": [],
+                        "daily_total_return": [],
+                        "local_link_factor": [],
+                    }
+                ),
+                "local_twr": 0.0,
+                "base_twr": 0.0,
+                "fx_residual_return": 0.0,
+            }
+
+        daily = (
+            panel.lazy()
+            .with_columns((pl.col("prev_value_local") * pl.col("prev_fx_rate")).alias("prev_value_base"))
+            .group_by("date")
+            .agg(
+                pl.sum("prev_value_base").alias("prev_total_base"),
+                pl.sum("local_step_pnl_base").alias("local_step_pnl_base"),
+                pl.sum("fx_step_pnl_base").alias("fx_step_pnl_base"),
+                pl.sum("total_step_pnl_base").alias("total_step_pnl_base"),
+            )
+            .sort("date")
+            .with_columns(
+                pl.when(pl.col("prev_total_base") > 0)
+                .then(pl.col("local_step_pnl_base") / pl.col("prev_total_base"))
+                .otherwise(0.0)
+                .alias("daily_local_return"),
+                pl.when(pl.col("prev_total_base") > 0)
+                .then(pl.col("total_step_pnl_base") / pl.col("prev_total_base"))
+                .otherwise(0.0)
+                .alias("daily_total_return"),
+            )
+            .collect()
+        )
+
+        local_returns = [float(value) for value in daily.get_column("daily_local_return").to_list()]
+        total_returns = [float(value) for value in daily.get_column("daily_total_return").to_list()]
+        local_link_factors = self._future_link_factors(local_returns)
+
+        daily = daily.with_columns(pl.Series("local_link_factor", local_link_factors))
+        local_twr = prod(1.0 + value for value in local_returns) - 1.0 if local_returns else 0.0
+        base_twr = prod(1.0 + value for value in total_returns) - 1.0 if total_returns else 0.0
+
+        return {
+            "daily": daily,
+            "local_twr": float(local_twr),
+            "base_twr": float(base_twr),
+            "fx_residual_return": float(base_twr - local_twr),
+        }
 
     def _fx_history_series(
         self,
@@ -1249,10 +1451,34 @@ class AnalyticsEngine:
             .collect()
         )
 
-        return self._finalize_series(
+        series = self._finalize_series(
             base.filter((pl.col("date") >= pl.lit(window.start)) & (pl.col("date") <= pl.lit(window.end))),
             flow_adjust_col="trade_flow",
         )
+        panel = self._window_symbol_performance_panel(
+            account=account,
+            start=window.start,
+            end=window.end,
+            base_currency="EUR",
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
+        if panel.is_empty():
+            return series
+
+        linked_daily = self._window_linked_attribution(panel)["daily"].select(
+            ["date", pl.col("daily_local_return").alias("linked_daily_return")]
+        )
+        series = (
+            series.lazy()
+            .join(linked_daily.lazy(), on="date", how="left")
+            .with_columns(
+                pl.coalesce([pl.col("linked_daily_return"), pl.col("daily_return")]).alias("daily_return")
+            )
+            .drop("linked_daily_return")
+            .collect()
+        )
+        return self._decorate_series_returns(series)
 
     def benchmark_series(
         self,
@@ -1563,6 +1789,8 @@ class AnalyticsEngine:
                 "rows": [],
             }
 
+        linked = self._window_linked_attribution(panel)
+
         rows = (
             panel.lazy()
             .group_by(["date", "currency"])
@@ -1653,9 +1881,9 @@ class AnalyticsEngine:
             "total_local_pnl_base": total_local_pnl_base,
             "total_fx_pnl_base": total_fx_pnl_base,
             "total_pnl_base": total_pnl_base,
-            "total_local_return": total_local_return,
-            "total_fx_impact_return": total_fx_impact_return,
-            "total_return": (total_pnl_base / total_start_value_base) if total_start_value_base > 0 else 0.0,
+            "total_local_return": float(linked["local_twr"]),
+            "total_fx_impact_return": float(linked["fx_residual_return"]),
+            "total_return": float(linked["base_twr"]),
             "rows": rows,
         }
 
@@ -1707,16 +1935,30 @@ class AnalyticsEngine:
                 "rows": [],
             }
 
+        linked = self._window_linked_attribution(panel)
+        daily = linked["daily"]
+
         rows = (
             panel.lazy()
+            .join(
+                daily.lazy().select(["date", "prev_total_base", "local_link_factor"]),
+                on="date",
+                how="left",
+            )
+            .with_columns(
+                pl.when(pl.col("prev_total_base") > 0)
+                .then((pl.col("local_step_pnl_base") / pl.col("prev_total_base")) * pl.col("local_link_factor"))
+                .otherwise(0.0)
+                .alias("linked_local_contribution_pct")
+            )
             .group_by(["symbol", "currency"])
             .agg(
                 pl.col("start_value_base").first().alias("start_value_base"),
                 pl.sum("local_step_pnl_base").alias("local_pnl_base"),
                 ((pl.col("daily_local_return") + 1.0).product() - 1.0).alias("local_return_pct"),
+                pl.sum("linked_local_contribution_pct").alias("local_contribution_pct"),
             )
-            .with_columns(pl.lit(0.0).alias("local_contribution_pct"))
-            .sort("local_pnl_base", descending=True)
+            .sort("local_contribution_pct", descending=True)
             .collect()
             .to_dicts()
         )
@@ -1724,10 +1966,7 @@ class AnalyticsEngine:
         total_start_value_base = sum(float(row["start_value_base"]) for row in rows)
         total_local_pnl_base = sum(float(row["local_pnl_base"]) for row in rows)
 
-        rows.sort(key=lambda row: abs(float(row["local_pnl_base"])), reverse=True)
-        if total_start_value_base > 0:
-            for row in rows:
-                row["local_contribution_pct"] = float(row["local_pnl_base"]) / total_start_value_base
+        rows.sort(key=lambda row: abs(float(row["local_contribution_pct"])), reverse=True)
 
         return {
             "account": account,
@@ -1736,7 +1975,7 @@ class AnalyticsEngine:
             "base_currency": base_currency.upper(),
             "total_start_value_base": total_start_value_base,
             "total_local_pnl_base": total_local_pnl_base,
-            "total_local_return": (total_local_pnl_base / total_start_value_base) if total_start_value_base > 0 else 0.0,
+            "total_local_return": float(linked["local_twr"]),
             "rows": rows,
         }
 
