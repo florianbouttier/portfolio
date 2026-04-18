@@ -220,6 +220,9 @@ Important :
 - `local_return_pct` et `local_contribution_pct` ne mesurent pas la meme chose
 - une ligne peut avoir un gros rendement local mais une petite contribution si son poids etait faible
 - une ligne achetee en cours de periode peut avoir `start_value_base = 0` et pourtant une contribution non nulle
+- le signe de `local_pnl_base` peut parfois differer du signe de `local_contribution_pct`
+  - raison : `local_pnl_base` est une somme brute de pas de PnL
+  - alors que `local_contribution_pct` est une contribution temporellement chainée dans le rendement portefeuille
 
 ## 3. Effet devise et EUR total
 
