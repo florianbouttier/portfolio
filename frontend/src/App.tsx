@@ -15,6 +15,7 @@ import {
   fetchPortfolioMetrics,
   fetchPortfolioSeries,
   fetchPortfolioSummary,
+  fetchRiskProfile,
   fetchWindowImpact,
 } from "./api/client";
 import type {
@@ -29,10 +30,12 @@ import type {
   PortfolioCompositionResponse,
   PortfolioSeriesResponse,
   PortfolioSummaryResponse,
+  RiskDistributionStats,
+  RiskProfileResponse,
   WindowImpactResponse,
   ValueBreakdownRow,
 } from "./types";
-import { CompositionChangeBarChart, MultiLineChart, WaterfallChart } from "./components/charts";
+import { CompositionChangeBarChart, MultiLineChart, ReturnHistogramChart, WaterfallChart } from "./components/charts";
 import performanceMethodologyMarkdown from "./docs/performance-methodology.md?raw";
 import { themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
@@ -315,6 +318,41 @@ function BalanceCard(props: {
   );
 }
 
+function RiskMetricCard(props: {
+  label: string;
+  portfolio: number;
+  benchmark: number;
+  benchmarkLabel: string;
+  lowerIsBetter?: boolean;
+}) {
+  const { benchmark, benchmarkLabel, label, lowerIsBetter = false, portfolio } = props;
+  const delta = portfolio - benchmark;
+  const deltaScore = lowerIsBetter ? -delta : delta;
+  return (
+    <article className="metric-card">
+      <span className="metric-label">{label}</span>
+      <div className="metric-compare-grid">
+        <div>
+          <span className="metric-label">Portfolio</span>
+          <strong>{pct(portfolio)}</strong>
+        </div>
+        <div>
+          <span className="metric-label">{benchmarkLabel}</span>
+          <strong>{pct(benchmark)}</strong>
+        </div>
+        <div className={deltaClass(deltaScore)}>
+          <span className="metric-label">Delta</span>
+          <strong>{signedPct(delta)}</strong>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function tailMetric(stats: RiskDistributionStats | null | undefined, confidence: number) {
+  return stats?.tail.find((row) => Math.abs(row.confidence - confidence) < 1e-9) ?? null;
+}
+
 function DocumentationView() {
   return (
     <section className="docs-view">
@@ -333,7 +371,7 @@ function DocumentationView() {
 }
 
 export default function App() {
-  const [view, setView] = useState<"dashboard" | "focus" | "docs">("dashboard");
+  const [view, setView] = useState<"dashboard" | "focus" | "risk" | "docs">("dashboard");
   const [themeMode, setThemeMode] = useState<"light" | "dark">(() => {
     if (typeof window === "undefined") {
       return "dark";
@@ -355,11 +393,13 @@ export default function App() {
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [benchmarkLoading, setBenchmarkLoading] = useState(false);
   const [focusLoading, setFocusLoading] = useState(false);
+  const [riskLoading, setRiskLoading] = useState(false);
   const [boundsLoading, setBoundsLoading] = useState(false);
   const [activeCompositionDate, setActiveCompositionDate] = useState<string | null>(null);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [benchmarkError, setBenchmarkError] = useState<string | null>(null);
   const [focusError, setFocusError] = useState<string | null>(null);
+  const [riskError, setRiskError] = useState<string | null>(null);
 
   const [series, setSeries] = useState<PortfolioSeriesResponse | null>(null);
   const [benchmarkSeries, setBenchmarkSeries] = useState<BenchmarkSeriesResponse | null>(null);
@@ -372,6 +412,7 @@ export default function App() {
   const [composition, setComposition] = useState<PortfolioCompositionResponse | null>(null);
   const [activity, setActivity] = useState<PortfolioActivityResponse | null>(null);
   const [focusToday, setFocusToday] = useState<FocusTodayResponse | null>(null);
+  const [riskProfile, setRiskProfile] = useState<RiskProfileResponse | null>(null);
   const [summary, setSummary] = useState<PortfolioSummaryResponse | null>(null);
 
   const includeSymbols = useMemo(() => asInputSymbols(includeSymbolsRaw), [includeSymbolsRaw]);
@@ -416,6 +457,7 @@ export default function App() {
     setDashboardError(null);
     setBenchmarkError(null);
     setFocusError(null);
+    setRiskError(null);
     setStart("");
     setEnd("");
     setSummary(null);
@@ -430,6 +472,7 @@ export default function App() {
     setComposition(null);
     setActivity(null);
     setFocusToday(null);
+    setRiskProfile(null);
     void loadBounds();
 
     return () => {
@@ -674,6 +717,44 @@ export default function App() {
     };
   }, [view, account, focusDate, benchmarkSymbol, includeSymbols, excludeSymbols]);
 
+  useEffect(() => {
+    let canceled = false;
+
+    async function loadRisk(): Promise<void> {
+      if (view !== "risk" || !start || !end) return;
+
+      try {
+        setRiskLoading(true);
+        setRiskError(null);
+        const profile = await fetchRiskProfile({
+          account,
+          start,
+          end,
+          benchmarkSymbol,
+          bins: 24,
+          includeSymbols,
+          excludeSymbols,
+        });
+        if (canceled) return;
+        setRiskProfile(profile);
+      } catch (err) {
+        if (!canceled) {
+          setRiskError(err instanceof Error ? err.message : "Unexpected error while loading risk profile");
+          setRiskProfile(null);
+        }
+      } finally {
+        if (!canceled) {
+          setRiskLoading(false);
+        }
+      }
+    }
+
+    void loadRisk();
+    return () => {
+      canceled = true;
+    };
+  }, [view, account, start, end, benchmarkSymbol, includeSymbols, excludeSymbols]);
+
   const cumulativePortfolio = useMemo(
     () => buildCompoundedSeries(series?.rows ?? []),
     [series]
@@ -701,8 +782,9 @@ export default function App() {
   const dashboardStatusError = dashboardError;
   const benchmarkStatusError = benchmarkError;
   const focusStatusError = focusError;
-  const loading = view === "dashboard" ? (dashboardLoading || benchmarkLoading) : focusLoading;
-  const error = view === "dashboard" ? dashboardStatusError : focusStatusError;
+  const riskStatusError = riskError;
+  const loading = view === "dashboard" ? (dashboardLoading || benchmarkLoading) : view === "risk" ? riskLoading : focusLoading;
+  const error = view === "dashboard" ? dashboardStatusError : view === "risk" ? riskStatusError : focusStatusError;
 
   const cumulativeReturn = metrics?.twr ?? 0;
   const benchmarkCumulativeReturn = benchmarkMetrics?.twr ?? 0;
@@ -834,14 +916,18 @@ export default function App() {
   const pageTitle = "Portfolio monitoring";
   const pageSubtitle = "Florian Bouttier";
   const focusAccountNote = benchmarkEnabled ? `Benchmark ${benchmarkSymbol}` : "Benchmark off";
-  const pageKicker = view === "dashboard" ? "Dashboard" : view === "focus" ? "Today focus" : "Documentation";
+  const pageKicker = view === "dashboard" ? "Dashboard" : view === "focus" ? "Today focus" : view === "risk" ? "Risk" : "Documentation";
   const nextThemeLabel = themeMode === "dark" ? "Light mode" : "Dark mode";
   const pageWindowLabel =
     view === "focus"
       ? `Focus ${focusSelectedDate}`
-      : view === "dashboard"
+      : view === "dashboard" || view === "risk"
         ? `${start || "..."} -> ${end || "..."}`
         : null;
+  const riskPortfolioTail95 = tailMetric(riskProfile?.portfolio, 0.95);
+  const riskBenchmarkTail95 = tailMetric(riskProfile?.benchmark_stats, 0.95);
+  const riskPortfolioTail99 = tailMetric(riskProfile?.portfolio, 0.99);
+  const riskBenchmarkTail99 = tailMetric(riskProfile?.benchmark_stats, 0.99);
 
   return (
     <div className="app-shell bg-background text-text-primary">
@@ -867,6 +953,13 @@ export default function App() {
                 onClick={() => setView("focus")}
               >
                 Today Focus
+              </button>
+              <button
+                type="button"
+                className={`sidebar-tab ${view === "risk" ? "is-active" : ""}`}
+                onClick={() => setView("risk")}
+              >
+                Risk
               </button>
               <button
                 type="button"
@@ -1156,6 +1249,166 @@ export default function App() {
             </table>
           </div>
         </section>
+        ) : null}
+
+        {view === "risk" ? (
+        <>
+        <section className="control-panel">
+          <div className="control-grid">
+            <label className="field">
+              <span>Account</span>
+              <select value={account} onChange={(e) => setAccount(e.target.value as Account)}>
+                <option value="TOTAL">TOTAL (CTO + PEA)</option>
+                <option value="CTO">CTO</option>
+                <option value="PEA">PEA</option>
+              </select>
+            </label>
+
+            <label className="field">
+              <span>Start</span>
+              <input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+            </label>
+
+            <label className="field">
+              <span>End</span>
+              <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
+            </label>
+
+            <label className="field">
+              <span>Benchmark symbol</span>
+              <input value={benchmarkSymbol} onChange={(e) => setBenchmarkSymbol(e.target.value.toUpperCase())} />
+            </label>
+
+            <label className="field field-wide">
+              <span>Include symbols</span>
+              <input value={includeSymbolsRaw} onChange={(e) => setIncludeSymbolsRaw(e.target.value)} placeholder="NVDA,GOOGL" />
+            </label>
+
+            <label className="field field-wide">
+              <span>Exclude symbols</span>
+              <input value={excludeSymbolsRaw} onChange={(e) => setExcludeSymbolsRaw(e.target.value)} placeholder="WBD" />
+            </label>
+          </div>
+
+          <div className="control-meta">
+            <span className={`status-pill ${(riskLoading || boundsLoading) ? "is-loading" : ""}`}>
+              {(riskLoading || boundsLoading) ? "Refreshing" : riskError ? "Load issue" : "Risk loaded"}
+            </span>
+            {riskError ? <span className="status-pill is-error">{riskError}</span> : null}
+            <span className="status-pill">Daily returns exclude the baseline date</span>
+            <span className="status-pill">Normal VaR uses mean and standard deviation</span>
+          </div>
+        </section>
+
+        <section className="risk-metric-strip">
+          <RiskMetricCard
+            label="Mean daily return"
+            portfolio={riskProfile?.portfolio.mean_return ?? 0}
+            benchmark={riskProfile?.benchmark_stats.mean_return ?? 0}
+            benchmarkLabel={benchmarkSymbol}
+          />
+          <RiskMetricCard
+            label="Daily standard deviation"
+            portfolio={riskProfile?.portfolio.std_dev ?? 0}
+            benchmark={riskProfile?.benchmark_stats.std_dev ?? 0}
+            benchmarkLabel={benchmarkSymbol}
+            lowerIsBetter
+          />
+          <RiskMetricCard
+            label="Normal VaR 95%"
+            portfolio={riskPortfolioTail95?.normal_var ?? 0}
+            benchmark={riskBenchmarkTail95?.normal_var ?? 0}
+            benchmarkLabel={benchmarkSymbol}
+            lowerIsBetter
+          />
+          <RiskMetricCard
+            label="Normal TVaR 95%"
+            portfolio={riskPortfolioTail95?.normal_tvar ?? 0}
+            benchmark={riskBenchmarkTail95?.normal_tvar ?? 0}
+            benchmarkLabel={benchmarkSymbol}
+            lowerIsBetter
+          />
+          <RiskMetricCard
+            label="Normal VaR 99%"
+            portfolio={riskPortfolioTail99?.normal_var ?? 0}
+            benchmark={riskBenchmarkTail99?.normal_var ?? 0}
+            benchmarkLabel={benchmarkSymbol}
+            lowerIsBetter
+          />
+          <RiskMetricCard
+            label="Normal TVaR 99%"
+            portfolio={riskPortfolioTail99?.normal_tvar ?? 0}
+            benchmark={riskBenchmarkTail99?.normal_tvar ?? 0}
+            benchmarkLabel={benchmarkSymbol}
+            lowerIsBetter
+          />
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <span className="panel-kicker">Distribution</span>
+              <h2>Histogram of daily returns</h2>
+            </div>
+            <div className="panel-badge">
+              {riskProfile?.portfolio.sample_size ?? 0} portfolio days · {riskProfile?.benchmark_stats.sample_size ?? 0} benchmark days
+            </div>
+          </div>
+          <ReturnHistogramChart
+            height={420}
+            data={riskProfile?.histogram ?? []}
+            portfolioLabel={`${account} daily returns`}
+            benchmarkLabel={`${benchmarkSymbol} daily returns`}
+          />
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <span className="panel-kicker">Tail risk</span>
+              <h2>Normal fit and observed tail losses</h2>
+            </div>
+            <div className="panel-badge">{riskProfile?.start ?? "..."} to {riskProfile?.end ?? "..."}</div>
+          </div>
+
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Series</th>
+                  <th>Days</th>
+                  <th>Mean</th>
+                  <th>Std dev</th>
+                  <th>Skewness</th>
+                  <th>Normal VaR 95</th>
+                  <th>Normal TVaR 95</th>
+                  <th>Historical VaR 95</th>
+                  <th>Historical TVaR 95</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[riskProfile?.portfolio, riskProfile?.benchmark_stats].filter(Boolean).map((row) => {
+                  const stats = row as RiskDistributionStats;
+                  const tail95 = tailMetric(stats, 0.95);
+                  return (
+                    <tr key={stats.name}>
+                      <td>{stats.name}</td>
+                      <td>{stats.sample_size}</td>
+                      <td className={deltaClass(stats.mean_return)}>{signedPct(stats.mean_return)}</td>
+                      <td>{pct(stats.std_dev)}</td>
+                      <td>{num(stats.skewness)}</td>
+                      <td>{pct(tail95?.normal_var ?? 0)}</td>
+                      <td>{pct(tail95?.normal_tvar ?? 0)}</td>
+                      <td>{pct(tail95?.historical_var ?? 0)}</td>
+                      <td>{pct(tail95?.historical_tvar ?? 0)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        </>
         ) : null}
 
         {view === "dashboard" ? (

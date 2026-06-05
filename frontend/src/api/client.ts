@@ -9,6 +9,7 @@ import type {
   PortfolioBoundsResponse,
   PortfolioChangesResponse,
   PortfolioCompositionResponse,
+  RiskProfileResponse,
   PortfolioSeriesResponse,
   PortfolioSummaryResponse,
   WindowImpactResponse,
@@ -138,6 +139,27 @@ export async function fetchPortfolioMetrics(params: {
   params.excludeSymbols?.forEach((s) => query.append("exclude_symbols", s));
 
   return request<MetricsResponse>(`/portfolio/metrics?${query.toString()}`);
+}
+
+export async function fetchRiskProfile(params: {
+  account: string;
+  start?: string;
+  end?: string;
+  benchmarkSymbol?: string;
+  bins?: number;
+  includeSymbols?: string[];
+  excludeSymbols?: string[];
+}): Promise<RiskProfileResponse> {
+  const query = new URLSearchParams();
+  query.append("account", params.account);
+  if (params.start) query.append("start", params.start);
+  if (params.end) query.append("end", params.end);
+  if (params.benchmarkSymbol) query.append("benchmark_symbol", params.benchmarkSymbol);
+  if (params.bins !== undefined) query.append("bins", String(params.bins));
+  params.includeSymbols?.forEach((s) => query.append("include_symbols", s));
+  params.excludeSymbols?.forEach((s) => query.append("exclude_symbols", s));
+
+  return request<RiskProfileResponse>(`/portfolio/risk-profile?${query.toString()}`);
 }
 
 export async function fetchCurrencyImpact(params: {

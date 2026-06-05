@@ -58,6 +58,52 @@ export interface MetricsResponse {
   rolling_sharpe: Array<{ date: string; value: number }>;
 }
 
+export interface RiskTailMetric {
+  confidence: number;
+  z_score: number;
+  normal_var: number;
+  normal_tvar: number;
+  historical_var: number;
+  historical_tvar: number;
+}
+
+export interface RiskDistributionStats {
+  name: string;
+  sample_size: number;
+  mean_return: number;
+  std_dev: number;
+  min_return: number;
+  max_return: number;
+  skewness: number;
+  tail: RiskTailMetric[];
+}
+
+export interface RiskHistogramBin {
+  bin_low: number;
+  bin_high: number;
+  bin_mid: number;
+  portfolio_count: number;
+  benchmark_count: number;
+}
+
+export interface RiskDailyReturnRow {
+  date: string;
+  portfolio_return: number;
+  benchmark_return: number;
+}
+
+export interface RiskProfileResponse {
+  account: Account;
+  benchmark: string;
+  start: string;
+  end: string;
+  confidence_levels: number[];
+  portfolio: RiskDistributionStats;
+  benchmark_stats: RiskDistributionStats;
+  histogram: RiskHistogramBin[];
+  daily_returns: RiskDailyReturnRow[];
+}
+
 export interface CurrencyImpactRow {
   currency: string;
   start_value_local: number;

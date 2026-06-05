@@ -100,6 +100,52 @@ class MetricsResponse(BaseModel):
     rolling_sharpe: list[dict[str, float | str]]
 
 
+class RiskTailMetric(BaseModel):
+    confidence: float
+    z_score: float
+    normal_var: float
+    normal_tvar: float
+    historical_var: float
+    historical_tvar: float
+
+
+class RiskDistributionStats(BaseModel):
+    name: str
+    sample_size: int
+    mean_return: float
+    std_dev: float
+    min_return: float
+    max_return: float
+    skewness: float
+    tail: list[RiskTailMetric]
+
+
+class RiskHistogramBin(BaseModel):
+    bin_low: float
+    bin_high: float
+    bin_mid: float
+    portfolio_count: int
+    benchmark_count: int
+
+
+class RiskDailyReturnRow(BaseModel):
+    date: date
+    portfolio_return: float
+    benchmark_return: float
+
+
+class RiskProfileResponse(BaseModel):
+    account: Account
+    benchmark: str
+    start: date
+    end: date
+    confidence_levels: list[float]
+    portfolio: RiskDistributionStats
+    benchmark_stats: RiskDistributionStats
+    histogram: list[RiskHistogramBin]
+    daily_returns: list[RiskDailyReturnRow]
+
+
 class CurrencyImpactRow(BaseModel):
     currency: str
     start_value_local: float

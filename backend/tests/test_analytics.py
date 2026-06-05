@@ -624,6 +624,19 @@ def test_symbol_filters_apply_to_metrics_and_benchmark(isolated_env: None) -> No
     assert benchmark.select(pl.col("value").last()).item() > 0.0
 
 
+def test_risk_profile_compares_portfolio_and_benchmark(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    payload = engine.risk_profile("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6), benchmark_symbol="SPY")
+
+    assert payload["portfolio"]["sample_size"] == 4
+    assert payload["benchmark_stats"]["sample_size"] == 4
+    assert payload["portfolio"]["std_dev"] >= 0.0
+    assert payload["portfolio"]["tail"][0]["confidence"] == pytest.approx(0.95)
+    assert payload["portfolio"]["tail"][0]["normal_tvar"] >= payload["portfolio"]["tail"][0]["normal_var"]
+    assert payload["histogram"]
+    assert sum(row["portfolio_count"] for row in payload["histogram"]) == 4
+
+
 def test_portfolio_changes_detects_resizing(isolated_env: None) -> None:
     engine = AnalyticsEngine()
     payload = engine.portfolio_changes("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))

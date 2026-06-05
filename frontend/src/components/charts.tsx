@@ -139,6 +139,72 @@ export function MultiLineChart(props: {
   );
 }
 
+export function ReturnHistogramChart(props: {
+  height: number;
+  data: Array<{
+    bin_low: number;
+    bin_high: number;
+    bin_mid: number;
+    portfolio_count: number;
+    benchmark_count: number;
+  }>;
+  portfolioLabel: string;
+  benchmarkLabel: string;
+}) {
+  const { benchmarkLabel, data, height, portfolioLabel } = props;
+  if (data.length === 0) {
+    return <EmptyChart height={height} message="No daily returns available for this range." />;
+  }
+
+  const chartData = data.map((row) => ({
+    ...row,
+    bin: `${(row.bin_low * 100).toFixed(1)}% to ${(row.bin_high * 100).toFixed(1)}%`,
+  }));
+
+  return (
+    <div style={{ width: "100%", height }}>
+      <ResponsiveContainer>
+        <BarChart data={chartData} margin={{ top: 24, right: 20, bottom: 36, left: 8 }}>
+          <CartesianGrid stroke={themeColor.chartGrid} strokeDasharray="2 6" />
+          <XAxis
+            dataKey="bin_mid"
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
+            tickFormatter={(value) => `${(defaultNumber(value) * 100).toFixed(1)}%`}
+            axisLine={{ stroke: themeColor.border }}
+            tickLine={{ stroke: themeColor.border }}
+          />
+          <YAxis
+            allowDecimals={false}
+            tick={{ fill: themeColor.chartAxis, fontSize: 12, fontFamily: "\"IBM Plex Mono\", monospace" }}
+            width={56}
+            axisLine={{ stroke: themeColor.border }}
+            tickLine={{ stroke: themeColor.border }}
+          />
+          <Tooltip
+            content={({ active, payload }) => {
+              const row = payload?.[0]?.payload;
+              if (!active || !row) return null;
+              return renderTooltipCard(String(row.bin ?? ""), [
+                <div key="portfolio">
+                  <span style={{ color: themeColor.chart1, fontWeight: 700 }}>{portfolioLabel}:</span>{" "}
+                  {defaultNumber(row.portfolio_count)} days
+                </div>,
+                <div key="benchmark">
+                  <span style={{ color: themeColor.chart6, fontWeight: 700 }}>{benchmarkLabel}:</span>{" "}
+                  {defaultNumber(row.benchmark_count)} days
+                </div>,
+              ]);
+            }}
+          />
+          <Legend wrapperStyle={{ paddingTop: 12 }} />
+          <Bar dataKey="portfolio_count" name={portfolioLabel} fill={themeColor.chart1} radius={[0, 0, 0, 0]} isAnimationActive={false} />
+          <Bar dataKey="benchmark_count" name={benchmarkLabel} fill={themeColor.chart6} radius={[0, 0, 0, 0]} isAnimationActive={false} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 export function StackedAreaWeightsChart(props: {
   height: number;
   data: Array<Record<string, string | number>>;

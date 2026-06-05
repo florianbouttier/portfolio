@@ -21,6 +21,7 @@ from app.models.schemas import (
     PortfolioBoundsResponse,
     PortfolioChangesResponse,
     PortfolioCompositionResponse,
+    RiskProfileResponse,
     PortfolioSeriesResponse,
     PortfolioSummaryResponse,
     WindowImpactResponse,
@@ -143,6 +144,29 @@ def get_portfolio_metrics(
         exclude_symbols=exclude_symbols,
     )
     return MetricsResponse(**metrics)
+
+
+@router.get("/portfolio/risk-profile", response_model=RiskProfileResponse)
+def get_portfolio_risk_profile(
+    account: str = Query(default="CTO"),
+    start: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    benchmark_symbol: str = Query(default="SPY"),
+    bins: int = Query(default=24, ge=8, le=60),
+    include_symbols: Annotated[list[str] | None, Query()] = None,
+    exclude_symbols: Annotated[list[str] | None, Query()] = None,
+) -> RiskProfileResponse:
+    account = account.upper()
+    payload = engine.risk_profile(
+        account=account,
+        start=start,
+        end=end,
+        benchmark_symbol=benchmark_symbol,
+        include_symbols=include_symbols,
+        exclude_symbols=exclude_symbols,
+        bins=bins,
+    )
+    return RiskProfileResponse(**payload)
 
 
 @router.get("/portfolio/currency-impact", response_model=CurrencyImpactResponse)

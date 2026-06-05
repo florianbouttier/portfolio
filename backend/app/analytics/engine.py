@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import json
 from math import prod, sqrt
+from statistics import NormalDist
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -24,6 +25,8 @@ YAHOO_CHART_URL = (
     "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
     "?period1={period1}&period2={period2}&interval=1d&includeAdjustedClose=true&events=div%2Csplits"
 )
+
+STANDARD_NORMAL = NormalDist()
 
 
 @dataclass
@@ -1731,6 +1734,194 @@ class AnalyticsEngine:
             "calmar": calmar,
             "monthly_returns": monthly,
             "rolling_sharpe": rolling,
+        }
+
+    def _risk_distribution_stats(
+        self,
+        name: str,
+        returns: list[float],
+        confidence_levels: list[float],
+    ) -> dict[str, object]:
+        clean = [float(value) for value in returns if np.isfinite(value)]
+        if not clean:
+            return {
+                "name": name,
+                "sample_size": 0,
+                "mean_return": 0.0,
+                "std_dev": 0.0,
+                "min_return": 0.0,
+                "max_return": 0.0,
+                "skewness": 0.0,
+                "tail": [],
+            }
+
+        values = np.array(clean, dtype=np.float64)
+        mean = float(np.mean(values))
+        std_dev = float(np.std(values, ddof=1)) if len(clean) > 1 else 0.0
+        centered = values - mean
+        skewness = (
+            float(np.mean(np.power(centered / std_dev, 3)))
+            if std_dev > 1e-12 and len(clean) > 2
+            else 0.0
+        )
+        losses = -values
+
+        tail_rows: list[dict[str, float]] = []
+        for confidence in confidence_levels:
+            clamped = min(max(float(confidence), 0.500001), 0.999999)
+            z_score = STANDARD_NORMAL.inv_cdf(clamped)
+            pdf = STANDARD_NORMAL.pdf(z_score)
+            normal_var = -mean + std_dev * z_score
+            normal_tvar = -mean + std_dev * pdf / (1.0 - clamped) if std_dev > 0 else -mean
+            historical_var = float(np.quantile(losses, clamped))
+            tail_losses = losses[losses >= historical_var]
+            historical_tvar = float(np.mean(tail_losses)) if tail_losses.size > 0 else historical_var
+            tail_rows.append(
+                {
+                    "confidence": clamped,
+                    "z_score": z_score,
+                    "normal_var": normal_var,
+                    "normal_tvar": normal_tvar,
+                    "historical_var": historical_var,
+                    "historical_tvar": historical_tvar,
+                }
+            )
+
+        return {
+            "name": name,
+            "sample_size": len(clean),
+            "mean_return": mean,
+            "std_dev": std_dev,
+            "min_return": float(np.min(values)),
+            "max_return": float(np.max(values)),
+            "skewness": skewness,
+            "tail": tail_rows,
+        }
+
+    def _risk_histogram(
+        self,
+        portfolio_returns: list[float],
+        benchmark_returns: list[float],
+        bins: int,
+    ) -> list[dict[str, float | int]]:
+        portfolio = np.array([value for value in portfolio_returns if np.isfinite(value)], dtype=np.float64)
+        benchmark = np.array([value for value in benchmark_returns if np.isfinite(value)], dtype=np.float64)
+        combined = np.concatenate([portfolio, benchmark])
+        if combined.size == 0:
+            return []
+
+        bin_count = min(max(int(bins), 8), 60)
+        low = float(np.min(combined))
+        high = float(np.max(combined))
+        if abs(high - low) < 1e-12:
+            span = max(abs(low) * 0.5, 0.005)
+            low -= span
+            high += span
+
+        edges = np.linspace(low, high, bin_count + 1)
+        portfolio_counts, _ = np.histogram(portfolio, bins=edges)
+        benchmark_counts, _ = np.histogram(benchmark, bins=edges)
+
+        return [
+            {
+                "bin_low": float(edges[index]),
+                "bin_high": float(edges[index + 1]),
+                "bin_mid": float((edges[index] + edges[index + 1]) / 2.0),
+                "portfolio_count": int(portfolio_counts[index]),
+                "benchmark_count": int(benchmark_counts[index]),
+            }
+            for index in range(bin_count)
+        ]
+
+    def risk_profile(
+        self,
+        account: str,
+        start: date | None = None,
+        end: date | None = None,
+        benchmark_symbol: str = "SPY",
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+        bins: int = 24,
+    ) -> dict[str, object]:
+        portfolio_series = self.portfolio_series(
+            account,
+            start=start,
+            end=end,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
+        benchmark_series = self.benchmark_series(
+            account,
+            benchmark_symbol=benchmark_symbol,
+            start=start,
+            end=end,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
+
+        if portfolio_series.is_empty():
+            today = date.today()
+            return {
+                "account": account,
+                "benchmark": benchmark_symbol.upper(),
+                "start": today,
+                "end": today,
+                "confidence_levels": [0.95, 0.99],
+                "portfolio": self._risk_distribution_stats(account, [], [0.95, 0.99]),
+                "benchmark_stats": self._risk_distribution_stats(benchmark_symbol.upper(), [], [0.95, 0.99]),
+                "histogram": [],
+                "daily_returns": [],
+            }
+
+        start_date = portfolio_series.select(pl.col("date").min()).item()
+        end_date = portfolio_series.select(pl.col("date").max()).item()
+        confidence_levels = [0.95, 0.99]
+
+        portfolio_returns_df = (
+            portfolio_series.select(["date", "daily_return"])
+            .filter(pl.col("date") > pl.lit(start_date))
+            .rename({"daily_return": "portfolio_return"})
+        )
+        benchmark_returns_df = (
+            benchmark_series.select(["date", "daily_return"])
+            .filter(pl.col("date") > pl.lit(start_date))
+            .rename({"daily_return": "benchmark_return"})
+            if not benchmark_series.is_empty()
+            else pl.DataFrame({"date": [], "benchmark_return": []}, schema={"date": pl.Date, "benchmark_return": pl.Float64})
+        )
+        returns = (
+            portfolio_returns_df.join(benchmark_returns_df, on="date", how="left")
+            .with_columns(pl.col("benchmark_return").fill_nan(0.0).fill_null(0.0))
+            .filter(
+                (pl.col("portfolio_return").abs() > 1e-12)
+                | (pl.col("benchmark_return").abs() > 1e-12)
+            )
+            .sort("date")
+        )
+        portfolio_returns = [
+            float(value)
+            for value in returns.get_column("portfolio_return").to_list()
+            if value is not None and np.isfinite(value)
+        ]
+        benchmark_returns = [
+            float(value)
+            for value in returns.get_column("benchmark_return").to_list()
+            if value is not None and np.isfinite(value)
+        ]
+
+        return {
+            "account": account,
+            "benchmark": benchmark_symbol.upper(),
+            "start": start_date,
+            "end": end_date,
+            "confidence_levels": confidence_levels,
+            "portfolio": self._risk_distribution_stats(account, portfolio_returns, confidence_levels),
+            "benchmark_stats": self._risk_distribution_stats(benchmark_symbol.upper(), benchmark_returns, confidence_levels),
+            "histogram": self._risk_histogram(portfolio_returns, benchmark_returns, bins=bins),
+            "daily_returns": returns.with_columns(
+                pl.col("portfolio_return").fill_nan(0.0).fill_null(0.0),
+                pl.col("benchmark_return").fill_nan(0.0).fill_null(0.0),
+            ).to_dicts(),
         }
 
     def currency_impact(
