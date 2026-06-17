@@ -442,7 +442,7 @@ class AnalyticsEngine:
             pl.col("close").cast(pl.Float64),
         )
 
-    def _prices_for_symbols(self, symbols: list[str], start: date, end: date, account: str) -> pl.DataFrame:
+    def _local_prices_for_symbols(self, symbols: list[str], start: date, end: date) -> pl.DataFrame:
         symbol_alias_map: dict[str, str] = {}
         candidate_symbols: list[str] = []
         for symbol in symbols:
@@ -451,7 +451,10 @@ class AnalyticsEngine:
                     symbol_alias_map[candidate] = symbol
                     candidate_symbols.append(candidate)
 
-        px = (
+        if not candidate_symbols:
+            return pl.DataFrame({"date": [], "symbol": [], "close": []})
+
+        return (
             self.prices.lazy()
             .filter(
                 (pl.col("symbol").is_in(candidate_symbols))
@@ -466,6 +469,9 @@ class AnalyticsEngine:
             .select(["date", "symbol", "close"])
             .collect()
         )
+
+    def _prices_for_symbols(self, symbols: list[str], start: date, end: date, account: str) -> pl.DataFrame:
+        px = self._local_prices_for_symbols(symbols, start, end)
 
         present = set(px.select("symbol").unique().get_column("symbol").to_list()) if not px.is_empty() else set()
         local_ranges = (
@@ -765,6 +771,47 @@ class AnalyticsEngine:
             .select(["date", "symbol", "quantity", "close", "value", "weight"])
             .collect()
         )
+
+    def _held_symbols_in_window(
+        self,
+        account: str,
+        start: date,
+        end: date,
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> list[str]:
+        bounds = self.account_bounds(account)
+        symbols = self._selected_symbols(
+            account,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+            end=end,
+        )
+        if not symbols:
+            return []
+
+        calendar = _date_range(bounds.start, end)
+        trades = (
+            self._investable_transactions(account)
+            .filter((pl.col("symbol").is_in(symbols)) & (pl.col("quantity_delta") != 0))
+            .group_by(["date", "symbol"])
+            .agg(pl.sum("quantity_delta").alias("qty_change"))
+        )
+        held = (
+            pl.DataFrame({"symbol": symbols})
+            .lazy()
+            .join(calendar.lazy(), how="cross")
+            .join(trades.lazy(), on=["date", "symbol"], how="left")
+            .with_columns(pl.col("qty_change").fill_null(0.0))
+            .sort(["symbol", "date"])
+            .with_columns(pl.col("qty_change").cum_sum().over("symbol").alias("quantity"))
+            .filter((pl.col("date") >= pl.lit(start)) & (pl.col("quantity").abs() > 1e-12))
+            .select("symbol")
+            .unique()
+            .sort("symbol")
+            .collect()
+        )
+        return held.get_column("symbol").to_list()
 
     def _symbol_currency_map(
         self,
@@ -1934,17 +1981,12 @@ class AnalyticsEngine:
         exclude_symbols: list[str] | None = None,
     ) -> dict[str, object]:
         window = self._window_from_data(account, start, end)
-        held_panel = self._daily_symbol_values(
+        symbols = self._held_symbols_in_window(
             account,
             start=window.start,
             end=window.end,
             include_symbols=include_symbols,
             exclude_symbols=exclude_symbols,
-        )
-        symbols = (
-            held_panel.select("symbol").unique().sort("symbol").get_column("symbol").to_list()
-            if not held_panel.is_empty()
-            else []
         )
         portfolio_metrics = self.metrics(
             account,
@@ -1979,7 +2021,8 @@ class AnalyticsEngine:
                 "correlation": [],
             }
 
-        prices = self._prices_for_symbols(symbols, window.start, window.end, account)
+        price_start = max(window.start - timedelta(days=7), self.account_bounds(account).start)
+        prices = self._local_prices_for_symbols(symbols, price_start, window.end)
         if prices.is_empty():
             return {
                 "account": account,
