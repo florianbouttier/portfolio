@@ -4,6 +4,7 @@ import ReactMarkdown from "react-markdown";
 import remarkMath from "remark-math";
 
 import {
+  fetchCorrelation,
   fetchCurrencyImpact,
   fetchPortfolioActivity,
   fetchBenchmarkSeries,
@@ -21,6 +22,7 @@ import {
 import type {
   Account,
   BenchmarkSeriesResponse,
+  CorrelationResponse,
   CurrencyImpactResponse,
   FocusTodayResponse,
   HoldingsResponse,
@@ -42,6 +44,8 @@ import { downloadCsv } from "./utils/csv";
 
 const DEFAULT_BENCHMARK_SYMBOL = "SPY";
 const THEME_STORAGE_KEY = "alpharank-theme";
+
+type AppView = "dashboard" | "focus" | "risk" | "correlation" | "docs";
 
 function formatPctMagnitude(value: number): string {
   const scaled = value * 100;
@@ -353,6 +357,77 @@ function tailMetric(stats: RiskDistributionStats | null | undefined, confidence:
   return stats?.tail.find((row) => Math.abs(row.confidence - confidence) < 1e-9) ?? null;
 }
 
+function formatMatrixValue(value: number, mode: "correlation" | "covariance"): string {
+  if (mode === "correlation") {
+    return value.toFixed(2);
+  }
+  return `${(value * 10000).toFixed(2)}`;
+}
+
+function matrixCellBackground(value: number, maxAbs: number, mode: "correlation" | "covariance"): string {
+  const denominator = mode === "correlation" ? 1 : Math.max(maxAbs, 1e-12);
+  const intensity = Math.min(42, Math.max(0, Math.abs(value) / denominator) * 42);
+  const source = value < 0 ? "var(--color-error)" : "var(--color-success)";
+  return `color-mix(in srgb, ${source} ${intensity}%, var(--table-bg))`;
+}
+
+function MatrixView(props: {
+  title: string;
+  subtitle: string;
+  symbols: string[];
+  cells: CorrelationResponse["correlation"];
+  mode: "correlation" | "covariance";
+}) {
+  const { cells, mode, subtitle, symbols, title } = props;
+  const maxAbs = cells.reduce((current, cell) => Math.max(current, Math.abs(cell.value)), 0);
+  const cellMap = new Map(cells.map((cell) => [`${cell.row_symbol}-${cell.column_symbol}`, cell]));
+
+  return (
+    <article className="panel panel-inner correlation-section">
+      <div className="panel-head">
+        <div>
+          <span className="panel-kicker">{title}</span>
+          <h2>{subtitle}</h2>
+        </div>
+        <div className="panel-badge">{symbols.length} symbols</div>
+      </div>
+      <div className="correlation-matrix-wrap">
+        <table className="correlation-matrix">
+          <thead>
+            <tr>
+              <th className="correlation-sticky correlation-corner">Symbol</th>
+              {symbols.map((symbol) => (
+                <th key={`${title}-${symbol}`}>{symbol}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {symbols.map((rowSymbol) => (
+              <tr key={`${title}-${rowSymbol}`}>
+                <th className="correlation-sticky correlation-row-label">{rowSymbol}</th>
+                {symbols.map((columnSymbol) => {
+                  const cell = cellMap.get(`${rowSymbol}-${columnSymbol}`);
+                  const value = cell?.value ?? 0;
+                  return (
+                    <td
+                      key={`${title}-${rowSymbol}-${columnSymbol}`}
+                      title={`${rowSymbol} / ${columnSymbol} · ${cell?.sample_size ?? 0} daily returns`}
+                      style={{ background: matrixCellBackground(value, maxAbs, mode) }}
+                    >
+                      <strong>{formatMatrixValue(value, mode)}</strong>
+                      <small>{cell?.sample_size ?? 0}d</small>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </article>
+  );
+}
+
 function DocumentationView() {
   return (
     <section className="docs-view">
@@ -371,7 +446,7 @@ function DocumentationView() {
 }
 
 export default function App() {
-  const [view, setView] = useState<"dashboard" | "focus" | "risk" | "docs">("dashboard");
+  const [view, setView] = useState<AppView>("dashboard");
   const [themeMode, setThemeMode] = useState<"light" | "dark">(() => {
     if (typeof window === "undefined") {
       return "dark";
@@ -394,12 +469,14 @@ export default function App() {
   const [benchmarkLoading, setBenchmarkLoading] = useState(false);
   const [focusLoading, setFocusLoading] = useState(false);
   const [riskLoading, setRiskLoading] = useState(false);
+  const [correlationLoading, setCorrelationLoading] = useState(false);
   const [boundsLoading, setBoundsLoading] = useState(false);
   const [activeCompositionDate, setActiveCompositionDate] = useState<string | null>(null);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [benchmarkError, setBenchmarkError] = useState<string | null>(null);
   const [focusError, setFocusError] = useState<string | null>(null);
   const [riskError, setRiskError] = useState<string | null>(null);
+  const [correlationError, setCorrelationError] = useState<string | null>(null);
 
   const [series, setSeries] = useState<PortfolioSeriesResponse | null>(null);
   const [benchmarkSeries, setBenchmarkSeries] = useState<BenchmarkSeriesResponse | null>(null);
@@ -413,6 +490,7 @@ export default function App() {
   const [activity, setActivity] = useState<PortfolioActivityResponse | null>(null);
   const [focusToday, setFocusToday] = useState<FocusTodayResponse | null>(null);
   const [riskProfile, setRiskProfile] = useState<RiskProfileResponse | null>(null);
+  const [correlationProfile, setCorrelationProfile] = useState<CorrelationResponse | null>(null);
   const [summary, setSummary] = useState<PortfolioSummaryResponse | null>(null);
 
   const includeSymbols = useMemo(() => asInputSymbols(includeSymbolsRaw), [includeSymbolsRaw]);
@@ -458,6 +536,7 @@ export default function App() {
     setBenchmarkError(null);
     setFocusError(null);
     setRiskError(null);
+    setCorrelationError(null);
     setStart("");
     setEnd("");
     setSummary(null);
@@ -473,6 +552,7 @@ export default function App() {
     setActivity(null);
     setFocusToday(null);
     setRiskProfile(null);
+    setCorrelationProfile(null);
     void loadBounds();
 
     return () => {
@@ -755,6 +835,43 @@ export default function App() {
     };
   }, [view, account, start, end, benchmarkSymbol, includeSymbols, excludeSymbols]);
 
+  useEffect(() => {
+    let canceled = false;
+
+    async function loadCorrelation(): Promise<void> {
+      if (view !== "correlation" || !start || !end) return;
+
+      try {
+        setCorrelationLoading(true);
+        setCorrelationError(null);
+        const profile = await fetchCorrelation({
+          account,
+          start,
+          end,
+          benchmarkSymbol,
+          includeSymbols,
+          excludeSymbols,
+        });
+        if (canceled) return;
+        setCorrelationProfile(profile);
+      } catch (err) {
+        if (!canceled) {
+          setCorrelationError(err instanceof Error ? err.message : "Unexpected error while loading correlation profile");
+          setCorrelationProfile(null);
+        }
+      } finally {
+        if (!canceled) {
+          setCorrelationLoading(false);
+        }
+      }
+    }
+
+    void loadCorrelation();
+    return () => {
+      canceled = true;
+    };
+  }, [view, account, start, end, benchmarkSymbol, includeSymbols, excludeSymbols]);
+
   const cumulativePortfolio = useMemo(
     () => buildCompoundedSeries(series?.rows ?? []),
     [series]
@@ -783,8 +900,23 @@ export default function App() {
   const benchmarkStatusError = benchmarkError;
   const focusStatusError = focusError;
   const riskStatusError = riskError;
-  const loading = view === "dashboard" ? (dashboardLoading || benchmarkLoading) : view === "risk" ? riskLoading : focusLoading;
-  const error = view === "dashboard" ? dashboardStatusError : view === "risk" ? riskStatusError : focusStatusError;
+  const correlationStatusError = correlationError;
+  const loading =
+    view === "dashboard"
+      ? (dashboardLoading || benchmarkLoading)
+      : view === "risk"
+        ? riskLoading
+        : view === "correlation"
+          ? correlationLoading
+          : focusLoading;
+  const error =
+    view === "dashboard"
+      ? dashboardStatusError
+      : view === "risk"
+        ? riskStatusError
+        : view === "correlation"
+          ? correlationStatusError
+          : focusStatusError;
 
   const cumulativeReturn = metrics?.twr ?? 0;
   const benchmarkCumulativeReturn = benchmarkMetrics?.twr ?? 0;
@@ -916,18 +1048,19 @@ export default function App() {
   const pageTitle = "Portfolio monitoring";
   const pageSubtitle = "Florian Bouttier";
   const focusAccountNote = benchmarkEnabled ? `Benchmark ${benchmarkSymbol}` : "Benchmark off";
-  const pageKicker = view === "dashboard" ? "Dashboard" : view === "focus" ? "Today focus" : view === "risk" ? "Risk" : "Documentation";
+  const pageKicker = view === "dashboard" ? "Dashboard" : view === "focus" ? "Today focus" : view === "risk" ? "Risk" : view === "correlation" ? "Correlation" : "Documentation";
   const nextThemeLabel = themeMode === "dark" ? "Light mode" : "Dark mode";
   const pageWindowLabel =
     view === "focus"
       ? `Focus ${focusSelectedDate}`
-      : view === "dashboard" || view === "risk"
+      : view === "dashboard" || view === "risk" || view === "correlation"
         ? `${start || "..."} -> ${end || "..."}`
         : null;
   const riskPortfolioTail95 = tailMetric(riskProfile?.portfolio, 0.95);
   const riskBenchmarkTail95 = tailMetric(riskProfile?.benchmark_stats, 0.95);
   const riskPortfolioTail99 = tailMetric(riskProfile?.portfolio, 0.99);
   const riskBenchmarkTail99 = tailMetric(riskProfile?.benchmark_stats, 0.99);
+  const correlationVolatilityGap = (correlationProfile?.portfolio_volatility ?? 0) - (correlationProfile?.benchmark_volatility ?? 0);
 
   return (
     <div className="app-shell bg-background text-text-primary">
@@ -960,6 +1093,13 @@ export default function App() {
                 onClick={() => setView("risk")}
               >
                 Risk
+              </button>
+              <button
+                type="button"
+                className={`sidebar-tab ${view === "correlation" ? "is-active" : ""}`}
+                onClick={() => setView("correlation")}
+              >
+                Correlation
               </button>
               <button
                 type="button"
@@ -1407,6 +1547,148 @@ export default function App() {
               </tbody>
             </table>
           </div>
+        </section>
+        </>
+        ) : null}
+
+        {view === "correlation" ? (
+        <>
+        <section className="control-panel">
+          <div className="control-grid">
+            <label className="field">
+              <span>Account</span>
+              <select value={account} onChange={(e) => setAccount(e.target.value as Account)}>
+                <option value="TOTAL">TOTAL (CTO + PEA)</option>
+                <option value="CTO">CTO</option>
+                <option value="PEA">PEA</option>
+              </select>
+            </label>
+
+            <label className="field">
+              <span>Start</span>
+              <input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+            </label>
+
+            <label className="field">
+              <span>End</span>
+              <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
+            </label>
+
+            <label className="field">
+              <span>Benchmark symbol</span>
+              <input value={benchmarkSymbol} onChange={(e) => setBenchmarkSymbol(e.target.value.toUpperCase())} />
+            </label>
+
+            <label className="field field-wide">
+              <span>Include symbols</span>
+              <input value={includeSymbolsRaw} onChange={(e) => setIncludeSymbolsRaw(e.target.value)} placeholder="NVDA,GOOGL" />
+            </label>
+
+            <label className="field field-wide">
+              <span>Exclude symbols</span>
+              <input value={excludeSymbolsRaw} onChange={(e) => setExcludeSymbolsRaw(e.target.value)} placeholder="WBD" />
+            </label>
+          </div>
+
+          <div className="control-meta">
+            <span className={`status-pill ${(correlationLoading || boundsLoading) ? "is-loading" : ""}`}>
+              {(correlationLoading || boundsLoading) ? "Refreshing" : correlationError ? "Load issue" : "Correlation loaded"}
+            </span>
+            {correlationError ? <span className="status-pill is-error">{correlationError}</span> : null}
+            <span className="status-pill">Symbols are selected from positions present in the window</span>
+            <span className="status-pill">Stock matrices use daily close-to-close price returns</span>
+          </div>
+        </section>
+
+        <section className="return-strip correlation-return-strip">
+          <div className="hero-kpi">
+            <span>Portfolio volatility</span>
+            <strong>{pct(correlationProfile?.portfolio_volatility ?? 0)}</strong>
+            <small>Annualized daily volatility on selected period</small>
+          </div>
+          <div className="hero-kpi">
+            <span>{benchmarkSymbol} volatility</span>
+            <strong>{pct(correlationProfile?.benchmark_volatility ?? 0)}</strong>
+            <small>Same window, benchmark local daily returns</small>
+          </div>
+          <div className={`hero-kpi ${deltaClass(-correlationVolatilityGap)}`}>
+            <span>Volatility gap</span>
+            <strong>{signedPct(correlationVolatilityGap)}</strong>
+            <small>portfolio - {benchmarkSymbol}</small>
+          </div>
+          <div className="hero-kpi">
+            <span>Matrix universe</span>
+            <strong>{correlationProfile?.symbols.length ?? 0}</strong>
+            <small>{correlationProfile?.sample_size ?? 0} paired daily observations max</small>
+          </div>
+        </section>
+
+        <section className="panel correlation-panel">
+          <div className="panel-head">
+            <div>
+              <span className="panel-kicker">Correlation</span>
+              <h2>Daily stock return matrices</h2>
+            </div>
+            <div className="panel-badge">{correlationProfile?.start ?? "..."} to {correlationProfile?.end ?? "..."}</div>
+          </div>
+          <div className="focus-impact-note">
+            <span className="status-pill">Selection is based on holdings present at least once in the interval</span>
+            <span className="status-pill">Returns are stock price returns across the selected window, not holding-period returns</span>
+            <span className="status-pill">Covariance values are scaled by 10,000 for readability</span>
+          </div>
+
+          <MatrixView
+            title="Correlation matrix"
+            subtitle="Pairwise daily return correlation"
+            symbols={correlationProfile?.symbols ?? []}
+            cells={correlationProfile?.correlation ?? []}
+            mode="correlation"
+          />
+
+          <MatrixView
+            title="Covariance matrix"
+            subtitle="Pairwise daily return covariance"
+            symbols={correlationProfile?.symbols ?? []}
+            cells={correlationProfile?.covariance ?? []}
+            mode="covariance"
+          />
+
+          <article className="panel panel-inner correlation-section">
+            <div className="panel-head">
+              <div>
+                <span className="panel-kicker">Symbol volatility</span>
+                <h2>Daily return statistics by selected stock</h2>
+              </div>
+              <button type="button" className="button" onClick={() => downloadCsv(`correlation_${account}.csv`, correlationProfile?.symbol_stats ?? [])}>
+                Export CSV
+              </button>
+            </div>
+
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Daily returns</th>
+                    <th>Mean daily return</th>
+                    <th>Daily volatility</th>
+                    <th>Annualized volatility</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(correlationProfile?.symbol_stats ?? []).map((row) => (
+                    <tr key={`corr-stat-${row.symbol}`}>
+                      <td>{row.symbol}</td>
+                      <td>{row.sample_size}</td>
+                      <td className={deltaClass(row.mean_return)}>{signedPct(row.mean_return)}</td>
+                      <td>{pct(row.daily_volatility)}</td>
+                      <td>{pct(row.annualized_volatility)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </article>
         </section>
         </>
         ) : null}

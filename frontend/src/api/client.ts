@@ -1,6 +1,7 @@
 import type {
   AttributionResponse,
   BenchmarkSeriesResponse,
+  CorrelationResponse,
   CurrencyImpactResponse,
   FocusTodayResponse,
   HoldingsResponse,
@@ -160,6 +161,25 @@ export async function fetchRiskProfile(params: {
   params.excludeSymbols?.forEach((s) => query.append("exclude_symbols", s));
 
   return request<RiskProfileResponse>(`/portfolio/risk-profile?${query.toString()}`);
+}
+
+export async function fetchCorrelation(params: {
+  account: string;
+  start?: string;
+  end?: string;
+  benchmarkSymbol?: string;
+  includeSymbols?: string[];
+  excludeSymbols?: string[];
+}): Promise<CorrelationResponse> {
+  const query = new URLSearchParams();
+  query.append("account", params.account);
+  if (params.start) query.append("start", params.start);
+  if (params.end) query.append("end", params.end);
+  if (params.benchmarkSymbol) query.append("benchmark_symbol", params.benchmarkSymbol);
+  params.includeSymbols?.forEach((s) => query.append("include_symbols", s));
+  params.excludeSymbols?.forEach((s) => query.append("exclude_symbols", s));
+
+  return request<CorrelationResponse>(`/portfolio/correlation?${query.toString()}`);
 }
 
 export async function fetchCurrencyImpact(params: {

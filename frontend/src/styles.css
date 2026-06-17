@@ -960,6 +960,91 @@ select:focus,
   background: var(--table-bg);
 }
 
+.correlation-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.correlation-section {
+  margin-top: 0;
+}
+
+.correlation-return-strip {
+  margin-bottom: 18px;
+}
+
+.correlation-matrix-wrap {
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--table-bg);
+}
+
+.correlation-matrix {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.correlation-matrix th,
+.correlation-matrix td {
+  min-width: 86px;
+  height: 54px;
+  padding: 8px 10px;
+  border-right: 1px solid color-mix(in srgb, var(--color-border) 84%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 84%, transparent);
+  background: var(--table-bg);
+  text-align: center;
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.correlation-matrix thead th {
+  height: 40px;
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.correlation-matrix tbody th {
+  color: var(--color-text-primary);
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.correlation-matrix td strong,
+.correlation-matrix td small {
+  display: block;
+}
+
+.correlation-matrix td strong {
+  color: var(--color-text-primary);
+  font-size: 0.95rem;
+}
+
+.correlation-matrix td small {
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font-size: 0.68rem;
+}
+
+.correlation-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+
+.correlation-corner {
+  z-index: 4;
+}
+
+.correlation-row-label {
+  z-index: 3;
+}
+
 .composition-matrix {
   width: max-content;
   min-width: 100%;
@@ -1145,7 +1230,7 @@ pre,
   }
 
   .sidebar-nav {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .return-strip,

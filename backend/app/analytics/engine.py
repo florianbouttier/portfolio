@@ -1924,6 +1924,167 @@ class AnalyticsEngine:
             ).to_dicts(),
         }
 
+    def correlation_profile(
+        self,
+        account: str,
+        start: date | None = None,
+        end: date | None = None,
+        benchmark_symbol: str = "SPY",
+        include_symbols: list[str] | None = None,
+        exclude_symbols: list[str] | None = None,
+    ) -> dict[str, object]:
+        window = self._window_from_data(account, start, end)
+        held_panel = self._daily_symbol_values(
+            account,
+            start=window.start,
+            end=window.end,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
+        symbols = (
+            held_panel.select("symbol").unique().sort("symbol").get_column("symbol").to_list()
+            if not held_panel.is_empty()
+            else []
+        )
+        portfolio_metrics = self.metrics(
+            account,
+            start=window.start,
+            end=window.end,
+            benchmark=False,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
+        benchmark_metrics = self.metrics(
+            account,
+            start=window.start,
+            end=window.end,
+            benchmark=True,
+            benchmark_symbol=benchmark_symbol,
+            include_symbols=include_symbols,
+            exclude_symbols=exclude_symbols,
+        )
+
+        if not symbols:
+            return {
+                "account": account,
+                "benchmark": benchmark_symbol.upper(),
+                "start": window.start,
+                "end": window.end,
+                "symbols": [],
+                "sample_size": 0,
+                "portfolio_volatility": float(portfolio_metrics["volatility"]),
+                "benchmark_volatility": float(benchmark_metrics["volatility"]),
+                "symbol_stats": [],
+                "covariance": [],
+                "correlation": [],
+            }
+
+        prices = self._prices_for_symbols(symbols, window.start, window.end, account)
+        if prices.is_empty():
+            return {
+                "account": account,
+                "benchmark": benchmark_symbol.upper(),
+                "start": window.start,
+                "end": window.end,
+                "symbols": symbols,
+                "sample_size": 0,
+                "portfolio_volatility": float(portfolio_metrics["volatility"]),
+                "benchmark_volatility": float(benchmark_metrics["volatility"]),
+                "symbol_stats": [],
+                "covariance": [],
+                "correlation": [],
+            }
+
+        returns = (
+            prices.lazy()
+            .filter(pl.col("symbol").is_in(symbols))
+            .sort(["symbol", "date"])
+            .with_columns(pl.col("close").shift(1).over("symbol").alias("prev_close"))
+            .filter(
+                (pl.col("date") > pl.lit(window.start))
+                & (pl.col("date") <= pl.lit(window.end))
+                & (pl.col("close") > 0)
+                & (pl.col("prev_close") > 0)
+            )
+            .with_columns((pl.col("close") / pl.col("prev_close") - 1.0).alias("daily_return"))
+            .select(["date", "symbol", "daily_return"])
+            .collect()
+        )
+
+        returns_by_symbol: dict[str, dict[date, float]] = {symbol: {} for symbol in symbols}
+        for row in returns.iter_rows(named=True):
+            value = row["daily_return"]
+            if value is not None and np.isfinite(value):
+                returns_by_symbol[str(row["symbol"])][row["date"]] = float(value)
+
+        symbol_stats: list[dict[str, float | int | str]] = []
+        for symbol in symbols:
+            values = np.array(list(returns_by_symbol[symbol].values()), dtype=np.float64)
+            clean = values[np.isfinite(values)]
+            daily_vol = float(np.std(clean, ddof=1)) if clean.size > 1 else 0.0
+            symbol_stats.append(
+                {
+                    "symbol": symbol,
+                    "sample_size": int(clean.size),
+                    "mean_return": float(np.mean(clean)) if clean.size > 0 else 0.0,
+                    "daily_volatility": daily_vol,
+                    "annualized_volatility": daily_vol * sqrt(252.0),
+                }
+            )
+
+        covariance: list[dict[str, float | int | str]] = []
+        correlation: list[dict[str, float | int | str]] = []
+        max_pair_sample = 0
+        for row_symbol in symbols:
+            row_returns = returns_by_symbol[row_symbol]
+            for column_symbol in symbols:
+                column_returns = returns_by_symbol[column_symbol]
+                common_dates = sorted(set(row_returns).intersection(column_returns))
+                sample_size = len(common_dates)
+                max_pair_sample = max(max_pair_sample, sample_size)
+                covariance_value = 0.0
+                correlation_value = 1.0 if row_symbol == column_symbol and sample_size > 0 else 0.0
+
+                if sample_size > 1:
+                    row_values = np.array([row_returns[dt] for dt in common_dates], dtype=np.float64)
+                    column_values = np.array([column_returns[dt] for dt in common_dates], dtype=np.float64)
+                    row_std = float(np.std(row_values, ddof=1))
+                    column_std = float(np.std(column_values, ddof=1))
+                    covariance_value = float(np.cov(row_values, column_values, ddof=1)[0, 1])
+                    if row_std > 1e-12 and column_std > 1e-12:
+                        correlation_value = float(np.corrcoef(row_values, column_values)[0, 1])
+
+                covariance.append(
+                    {
+                        "row_symbol": row_symbol,
+                        "column_symbol": column_symbol,
+                        "value": covariance_value,
+                        "sample_size": sample_size,
+                    }
+                )
+                correlation.append(
+                    {
+                        "row_symbol": row_symbol,
+                        "column_symbol": column_symbol,
+                        "value": correlation_value,
+                        "sample_size": sample_size,
+                    }
+                )
+
+        return {
+            "account": account,
+            "benchmark": benchmark_symbol.upper(),
+            "start": window.start,
+            "end": window.end,
+            "symbols": symbols,
+            "sample_size": max_pair_sample,
+            "portfolio_volatility": float(portfolio_metrics["volatility"]),
+            "benchmark_volatility": float(benchmark_metrics["volatility"]),
+            "symbol_stats": symbol_stats,
+            "covariance": covariance,
+            "correlation": correlation,
+        }
+
     def currency_impact(
         self,
         account: str,

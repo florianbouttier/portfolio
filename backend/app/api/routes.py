@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.models.schemas import (
     AttributionResponse,
     BenchmarkSeriesResponse,
+    CorrelationResponse,
     CurrencyImpactResponse,
     FocusTodayResponse,
     HoldingsResponse,
@@ -167,6 +168,27 @@ def get_portfolio_risk_profile(
         bins=bins,
     )
     return RiskProfileResponse(**payload)
+
+
+@router.get("/portfolio/correlation", response_model=CorrelationResponse)
+def get_portfolio_correlation(
+    account: str = Query(default="CTO"),
+    start: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    benchmark_symbol: str = Query(default="SPY"),
+    include_symbols: Annotated[list[str] | None, Query()] = None,
+    exclude_symbols: Annotated[list[str] | None, Query()] = None,
+) -> CorrelationResponse:
+    account = account.upper()
+    payload = engine.correlation_profile(
+        account=account,
+        start=start,
+        end=end,
+        benchmark_symbol=benchmark_symbol,
+        include_symbols=include_symbols,
+        exclude_symbols=exclude_symbols,
+    )
+    return CorrelationResponse(**payload)
 
 
 @router.get("/portfolio/currency-impact", response_model=CurrencyImpactResponse)

@@ -521,6 +521,61 @@ def test_portfolio_composition_reweights_when_new_symbol_is_bought_without_selli
     assert day3[1]["weight"] == pytest.approx(0.5, rel=1e-9)
 
 
+def test_correlation_profile_uses_window_symbols_with_full_price_returns(isolated_env: None) -> None:
+    raw = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 1), date(2024, 1, 4)],
+            "account": ["CTO", "CTO"],
+            "symbol": ["AAA", "BBB"],
+            "action": ["BUY", "BUY"],
+            "quantity": [10.0, 5.0],
+            "price": [10.0, 20.0],
+            "currency": ["EUR", "EUR"],
+            "fees": [0.0, 0.0],
+            "fx_rate": [1.0, 1.0],
+            "amount": [None, None],
+        }
+    )
+    normalize_transactions(raw).write_parquet(settings.transactions_parquet)
+
+    prices = pl.DataFrame(
+        {
+            "date": [
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 4),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 4),
+                date(2024, 1, 1),
+                date(2024, 1, 2),
+                date(2024, 1, 3),
+                date(2024, 1, 4),
+            ],
+            "symbol": ["AAA", "AAA", "AAA", "AAA", "BBB", "BBB", "BBB", "BBB", "SPY", "SPY", "SPY", "SPY"],
+            "close": [10.0, 11.0, 12.0, 13.0, 20.0, 21.0, 23.0, 24.0, 100.0, 101.0, 102.0, 103.0],
+            "currency": ["EUR"] * 12,
+        }
+    )
+    prices.write_csv(settings.prices_path)
+
+    engine = AnalyticsEngine()
+    payload = engine.correlation_profile("CTO", start=date(2024, 1, 2), end=date(2024, 1, 4))
+
+    assert payload["symbols"] == ["AAA", "BBB"]
+    bbb_stats = next(row for row in payload["symbol_stats"] if row["symbol"] == "BBB")
+    assert bbb_stats["sample_size"] == 2
+    bbb_self = next(
+        cell
+        for cell in payload["correlation"]
+        if cell["row_symbol"] == "BBB" and cell["column_symbol"] == "BBB"
+    )
+    assert bbb_self["sample_size"] == 2
+    assert bbb_self["value"] == pytest.approx(1.0, rel=1e-9)
+
+
 def test_benchmark_series_has_values(isolated_env: None) -> None:
     engine = AnalyticsEngine()
     series = engine.benchmark_series("CTO", start=date(2024, 1, 1), end=date(2024, 1, 6))

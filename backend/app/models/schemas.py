@@ -146,6 +146,35 @@ class RiskProfileResponse(BaseModel):
     daily_returns: list[RiskDailyReturnRow]
 
 
+class MatrixCell(BaseModel):
+    row_symbol: str
+    column_symbol: str
+    value: float
+    sample_size: int
+
+
+class SymbolRiskRow(BaseModel):
+    symbol: str
+    sample_size: int
+    mean_return: float
+    daily_volatility: float
+    annualized_volatility: float
+
+
+class CorrelationResponse(BaseModel):
+    account: Account
+    benchmark: str
+    start: date
+    end: date
+    symbols: list[str]
+    sample_size: int
+    portfolio_volatility: float
+    benchmark_volatility: float
+    symbol_stats: list[SymbolRiskRow]
+    covariance: list[MatrixCell]
+    correlation: list[MatrixCell]
+
+
 class CurrencyImpactRow(BaseModel):
     currency: str
     start_value_local: float

@@ -104,6 +104,35 @@ export interface RiskProfileResponse {
   daily_returns: RiskDailyReturnRow[];
 }
 
+export interface MatrixCell {
+  row_symbol: string;
+  column_symbol: string;
+  value: number;
+  sample_size: number;
+}
+
+export interface SymbolRiskRow {
+  symbol: string;
+  sample_size: number;
+  mean_return: number;
+  daily_volatility: number;
+  annualized_volatility: number;
+}
+
+export interface CorrelationResponse {
+  account: Account;
+  benchmark: string;
+  start: string;
+  end: string;
+  symbols: string[];
+  sample_size: number;
+  portfolio_volatility: number;
+  benchmark_volatility: number;
+  symbol_stats: SymbolRiskRow[];
+  covariance: MatrixCell[];
+  correlation: MatrixCell[];
+}
+
 export interface CurrencyImpactRow {
   currency: string;
   start_value_local: number;
