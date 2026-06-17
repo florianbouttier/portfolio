@@ -17,21 +17,11 @@ import type {
 } from "../types";
 
 function defaultApiBase(): string {
-  if (typeof window === "undefined") {
-    return "http://localhost:8001";
-  }
-
   return "/api";
 }
 
 const API_BASE = import.meta.env.VITE_API_URL ?? defaultApiBase();
-const API_BASES = Array.from(
-  new Set([
-    API_BASE,
-    ...(API_BASE.startsWith("/") ? ["http://localhost:8001", "http://127.0.0.1:8001"] : []),
-    ...(API_BASE.includes("localhost") || API_BASE.includes("127.0.0.1") ? ["http://localhost:8001", "http://127.0.0.1:8001"] : []),
-  ])
-);
+const API_BASES = [API_BASE];
 
 function toQuery(params: Record<string, string | number | boolean | undefined>): string {
   const query = new URLSearchParams();
