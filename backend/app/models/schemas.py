@@ -164,6 +164,7 @@ class SymbolRiskRow(BaseModel):
 class CorrelationResponse(BaseModel):
     account: Account
     benchmark: str
+    return_mode: str
     start: date
     end: date
     symbols: list[str]

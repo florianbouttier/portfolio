@@ -176,6 +176,7 @@ def get_portfolio_correlation(
     start: date | None = Query(default=None),
     end: date | None = Query(default=None),
     benchmark_symbol: str = Query(default="SPY"),
+    return_mode: str = Query(default="raw", pattern="^(raw|excess)$"),
     include_symbols: Annotated[list[str] | None, Query()] = None,
     exclude_symbols: Annotated[list[str] | None, Query()] = None,
 ) -> CorrelationResponse:
@@ -185,6 +186,7 @@ def get_portfolio_correlation(
         start=start,
         end=end,
         benchmark_symbol=benchmark_symbol,
+        return_mode=return_mode,
         include_symbols=include_symbols,
         exclude_symbols=exclude_symbols,
     )

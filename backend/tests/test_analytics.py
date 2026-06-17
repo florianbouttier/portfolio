@@ -575,6 +575,23 @@ def test_correlation_profile_uses_window_symbols_with_full_price_returns(isolate
     assert bbb_self["sample_size"] == 2
     assert bbb_self["value"] == pytest.approx(1.0, rel=1e-9)
 
+    excess_payload = engine.correlation_profile(
+        "CTO",
+        start=date(2024, 1, 2),
+        end=date(2024, 1, 4),
+        return_mode="excess",
+    )
+    assert excess_payload["return_mode"] == "excess"
+    aaa_excess_stats = next(row for row in excess_payload["symbol_stats"] if row["symbol"] == "AAA")
+    expected_aaa_excess_returns = [
+        (12.0 / 11.0 - 1.0) - (102.0 / 101.0 - 1.0),
+        (13.0 / 12.0 - 1.0) - (103.0 / 102.0 - 1.0),
+    ]
+    assert aaa_excess_stats["mean_return"] == pytest.approx(
+        sum(expected_aaa_excess_returns) / len(expected_aaa_excess_returns),
+        rel=1e-9,
+    )
+
 
 def test_benchmark_series_has_values(isolated_env: None) -> None:
     engine = AnalyticsEngine()

@@ -1977,10 +1977,12 @@ class AnalyticsEngine:
         start: date | None = None,
         end: date | None = None,
         benchmark_symbol: str = "SPY",
+        return_mode: str = "raw",
         include_symbols: list[str] | None = None,
         exclude_symbols: list[str] | None = None,
     ) -> dict[str, object]:
         window = self._window_from_data(account, start, end)
+        return_mode = return_mode.lower()
         symbols = self._held_symbols_in_window(
             account,
             start=window.start,
@@ -2010,6 +2012,7 @@ class AnalyticsEngine:
             return {
                 "account": account,
                 "benchmark": benchmark_symbol.upper(),
+                "return_mode": return_mode,
                 "start": window.start,
                 "end": window.end,
                 "symbols": [],
@@ -2027,6 +2030,7 @@ class AnalyticsEngine:
             return {
                 "account": account,
                 "benchmark": benchmark_symbol.upper(),
+                "return_mode": return_mode,
                 "start": window.start,
                 "end": window.end,
                 "symbols": symbols,
@@ -2053,6 +2057,37 @@ class AnalyticsEngine:
             .select(["date", "symbol", "daily_return"])
             .collect()
         )
+
+        if return_mode == "excess":
+            benchmark_prices = self._prices_for_symbols([benchmark_symbol.upper()], price_start, window.end, account="")
+            if benchmark_prices.is_empty():
+                returns = pl.DataFrame(
+                    {"date": [], "symbol": [], "daily_return": []},
+                    schema={"date": pl.Date, "symbol": pl.Utf8, "daily_return": pl.Float64},
+                )
+            else:
+                benchmark_returns = (
+                    benchmark_prices.lazy()
+                    .filter(pl.col("symbol") == benchmark_symbol.upper())
+                    .sort("date")
+                    .with_columns(pl.col("close").shift(1).alias("prev_close"))
+                    .filter(
+                        (pl.col("date") > pl.lit(window.start))
+                        & (pl.col("date") <= pl.lit(window.end))
+                        & (pl.col("close") > 0)
+                        & (pl.col("prev_close") > 0)
+                    )
+                    .with_columns((pl.col("close") / pl.col("prev_close") - 1.0).alias("benchmark_return"))
+                    .select(["date", "benchmark_return"])
+                    .collect()
+                )
+                returns = (
+                    returns.lazy()
+                    .join(benchmark_returns.lazy(), on="date", how="inner")
+                    .with_columns((pl.col("daily_return") - pl.col("benchmark_return")).alias("daily_return"))
+                    .select(["date", "symbol", "daily_return"])
+                    .collect()
+                )
 
         returns_by_symbol: dict[str, dict[date, float]] = {symbol: {} for symbol in symbols}
         for row in returns.iter_rows(named=True):
@@ -2117,6 +2152,7 @@ class AnalyticsEngine:
         return {
             "account": account,
             "benchmark": benchmark_symbol.upper(),
+            "return_mode": return_mode,
             "start": window.start,
             "end": window.end,
             "symbols": symbols,

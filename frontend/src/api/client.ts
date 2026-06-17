@@ -158,6 +158,7 @@ export async function fetchCorrelation(params: {
   start?: string;
   end?: string;
   benchmarkSymbol?: string;
+  returnMode?: "raw" | "excess";
   includeSymbols?: string[];
   excludeSymbols?: string[];
 }): Promise<CorrelationResponse> {
@@ -166,6 +167,7 @@ export async function fetchCorrelation(params: {
   if (params.start) query.append("start", params.start);
   if (params.end) query.append("end", params.end);
   if (params.benchmarkSymbol) query.append("benchmark_symbol", params.benchmarkSymbol);
+  if (params.returnMode) query.append("return_mode", params.returnMode);
   params.includeSymbols?.forEach((s) => query.append("include_symbols", s));
   params.excludeSymbols?.forEach((s) => query.append("exclude_symbols", s));
 

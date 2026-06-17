@@ -463,6 +463,7 @@ export default function App() {
   const [focusDate, setFocusDate] = useState(formatDateInput(new Date()));
   const [benchmarkEnabled, setBenchmarkEnabled] = useState(true);
   const [benchmarkSymbol, setBenchmarkSymbol] = useState(DEFAULT_BENCHMARK_SYMBOL);
+  const [correlationReturnMode, setCorrelationReturnMode] = useState<"raw" | "excess">("raw");
   const [includeSymbolsRaw, setIncludeSymbolsRaw] = useState("");
   const [excludeSymbolsRaw, setExcludeSymbolsRaw] = useState("");
   const [dashboardLoading, setDashboardLoading] = useState(false);
@@ -849,6 +850,7 @@ export default function App() {
           start,
           end,
           benchmarkSymbol,
+          returnMode: correlationReturnMode,
           includeSymbols,
           excludeSymbols,
         });
@@ -870,7 +872,7 @@ export default function App() {
     return () => {
       canceled = true;
     };
-  }, [view, account, start, end, benchmarkSymbol, includeSymbols, excludeSymbols]);
+  }, [view, account, start, end, benchmarkSymbol, correlationReturnMode, includeSymbols, excludeSymbols]);
 
   const cumulativePortfolio = useMemo(
     () => buildCompoundedSeries(series?.rows ?? []),
@@ -1061,6 +1063,13 @@ export default function App() {
   const riskPortfolioTail99 = tailMetric(riskProfile?.portfolio, 0.99);
   const riskBenchmarkTail99 = tailMetric(riskProfile?.benchmark_stats, 0.99);
   const correlationVolatilityGap = (correlationProfile?.portfolio_volatility ?? 0) - (correlationProfile?.benchmark_volatility ?? 0);
+  const correlationModeIsExcess = correlationReturnMode === "excess";
+  const correlationMatrixTitle = correlationModeIsExcess ? "Excess correlation matrix" : "Correlation matrix";
+  const correlationCovarianceTitle = correlationModeIsExcess ? "Excess covariance matrix" : "Covariance matrix";
+  const correlationReturnLabel = correlationModeIsExcess ? `daily stock return - ${benchmarkSymbol}` : "daily stock return";
+  const correlationStatsTitle = correlationModeIsExcess
+    ? `Daily excess return statistics vs ${benchmarkSymbol}`
+    : "Daily return statistics by selected stock";
 
   return (
     <div className="app-shell bg-background text-text-primary">
@@ -1579,6 +1588,17 @@ export default function App() {
               <input value={benchmarkSymbol} onChange={(e) => setBenchmarkSymbol(e.target.value.toUpperCase())} />
             </label>
 
+            <label className="field toggle-field">
+              <span>Return mode</span>
+              <button
+                type="button"
+                className={`toggle-chip ${correlationModeIsExcess ? "is-active" : ""}`}
+                onClick={() => setCorrelationReturnMode((current) => (current === "raw" ? "excess" : "raw"))}
+              >
+                {correlationModeIsExcess ? `Vs ${benchmarkSymbol}` : "Raw"}
+              </button>
+            </label>
+
             <label className="field field-wide">
               <span>Include symbols</span>
               <input value={includeSymbolsRaw} onChange={(e) => setIncludeSymbolsRaw(e.target.value)} placeholder="NVDA,GOOGL" />
@@ -1596,7 +1616,11 @@ export default function App() {
             </span>
             {correlationError ? <span className="status-pill is-error">{correlationError}</span> : null}
             <span className="status-pill">Symbols are selected from positions present in the window</span>
-            <span className="status-pill">Stock matrices use daily close-to-close price returns</span>
+            <span className="status-pill">
+              {correlationModeIsExcess
+                ? `Stock matrices use daily close-to-close returns minus ${benchmarkSymbol}`
+                : "Stock matrices use daily close-to-close price returns"}
+            </span>
           </div>
         </section>
 
@@ -1627,27 +1651,33 @@ export default function App() {
           <div className="panel-head">
             <div>
               <span className="panel-kicker">Correlation</span>
-              <h2>Daily stock return matrices</h2>
+              <h2>{correlationModeIsExcess ? `Daily stock returns net of ${benchmarkSymbol}` : "Daily stock return matrices"}</h2>
             </div>
-            <div className="panel-badge">{correlationProfile?.start ?? "..."} to {correlationProfile?.end ?? "..."}</div>
+            <div className="panel-badge">
+              {correlationProfile?.start ?? "..."} to {correlationProfile?.end ?? "..."} · {correlationModeIsExcess ? `vs ${benchmarkSymbol}` : "raw"}
+            </div>
           </div>
           <div className="focus-impact-note">
             <span className="status-pill">Selection is based on holdings present at least once in the interval</span>
-            <span className="status-pill">Returns are stock price returns across the selected window, not holding-period returns</span>
+            <span className="status-pill">
+              {correlationModeIsExcess
+                ? `Returns are stock daily returns less ${benchmarkSymbol}, not holding-period returns`
+                : "Returns are stock price returns across the selected window, not holding-period returns"}
+            </span>
             <span className="status-pill">Covariance values are scaled by 10,000 for readability</span>
           </div>
 
           <MatrixView
-            title="Correlation matrix"
-            subtitle="Pairwise daily return correlation"
+            title={correlationMatrixTitle}
+            subtitle={`Pairwise ${correlationReturnLabel} correlation`}
             symbols={correlationProfile?.symbols ?? []}
             cells={correlationProfile?.correlation ?? []}
             mode="correlation"
           />
 
           <MatrixView
-            title="Covariance matrix"
-            subtitle="Pairwise daily return covariance"
+            title={correlationCovarianceTitle}
+            subtitle={`Pairwise ${correlationReturnLabel} covariance`}
             symbols={correlationProfile?.symbols ?? []}
             cells={correlationProfile?.covariance ?? []}
             mode="covariance"
@@ -1657,9 +1687,9 @@ export default function App() {
             <div className="panel-head">
               <div>
                 <span className="panel-kicker">Symbol volatility</span>
-                <h2>Daily return statistics by selected stock</h2>
+                <h2>{correlationStatsTitle}</h2>
               </div>
-              <button type="button" className="button" onClick={() => downloadCsv(`correlation_${account}.csv`, correlationProfile?.symbol_stats ?? [])}>
+              <button type="button" className="button" onClick={() => downloadCsv(`correlation_${account}_${correlationReturnMode}.csv`, correlationProfile?.symbol_stats ?? [])}>
                 Export CSV
               </button>
             </div>

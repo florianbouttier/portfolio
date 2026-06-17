@@ -122,6 +122,7 @@ export interface SymbolRiskRow {
 export interface CorrelationResponse {
   account: Account;
   benchmark: string;
+  return_mode: "raw" | "excess";
   start: string;
   end: string;
   symbols: string[];
