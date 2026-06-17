@@ -2022,7 +2022,7 @@ class AnalyticsEngine:
             }
 
         price_start = max(window.start - timedelta(days=7), self.account_bounds(account).start)
-        prices = self._local_prices_for_symbols(symbols, price_start, window.end)
+        prices = self._prices_for_symbols(symbols, price_start, window.end, account)
         if prices.is_empty():
             return {
                 "account": account,

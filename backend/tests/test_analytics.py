@@ -521,10 +521,7 @@ def test_portfolio_composition_reweights_when_new_symbol_is_bought_without_selli
     assert day3[1]["weight"] == pytest.approx(0.5, rel=1e-9)
 
 
-def test_correlation_profile_uses_window_symbols_with_full_price_returns(
-    isolated_env: None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_correlation_profile_uses_window_symbols_with_full_price_returns(isolated_env: None) -> None:
     raw = pl.DataFrame(
         {
             "date": [date(2024, 1, 1), date(2024, 1, 4)],
@@ -563,12 +560,6 @@ def test_correlation_profile_uses_window_symbols_with_full_price_returns(
         }
     )
     prices.write_csv(settings.prices_path)
-
-    def fail_remote_fetch(*_args: object, **_kwargs: object) -> pl.DataFrame:
-        raise AssertionError("Correlation profile should use local prices only")
-
-    monkeypatch.setattr(AnalyticsEngine, "_fetch_yfinance_history", fail_remote_fetch)
-    monkeypatch.setattr(AnalyticsEngine, "_fetch_yahoo_chart_history", fail_remote_fetch)
 
     engine = AnalyticsEngine()
     payload = engine.correlation_profile("CTO", start=date(2024, 1, 2), end=date(2024, 1, 4))
