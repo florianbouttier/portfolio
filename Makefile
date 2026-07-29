@@ -15,7 +15,7 @@ include .env
 export
 endif
 
-.PHONY: install setup backend-install frontend-install ingest test run stop backend frontend allocate ibkr-sync ibkr-live expose install-cloudflared prod-build prod-backend prod-tunnel prod-install-launchd prod-enable prod-disable prod-backend-install-launchd prod-backend-enable prod-backend-disable prod-ibkr-sync-install-launchd prod-ibkr-sync-enable prod-ibkr-sync-disable prod-healthcheck prod-healthcheck-install-launchd prod-healthcheck-enable prod-healthcheck-disable
+.PHONY: install setup backend-install frontend-install ingest test run stop backend frontend allocate ibkr-sync ibkr-live expose install-cloudflared research-sync prod-build prod-backend prod-tunnel prod-install-launchd prod-enable prod-disable prod-backend-install-launchd prod-backend-enable prod-backend-disable prod-ibkr-sync-install-launchd prod-ibkr-sync-enable prod-ibkr-sync-disable prod-healthcheck prod-healthcheck-install-launchd prod-healthcheck-enable prod-healthcheck-disable
 
 install: setup
 
@@ -54,6 +54,9 @@ install-cloudflared:
 
 expose:
 	@PATH="$(abspath .tools/cloudflared):$$PATH" FRONTEND_PORT=$(FRONTEND_PORT) ./scripts/expose_quick_tunnel.sh
+
+research-sync:
+	@./scripts/sync_alpharank_research_center.sh
 
 prod-build:
 	@./scripts/prod_build.sh

@@ -1,0 +1,123 @@
+{
+  "created_at": "2026-07-27T23:26:10.923255+02:00",
+  "report": "outputs/research_dashboard/legacy_ema_alpha_central_20260727/html/alpharank_research_center.html",
+  "status": "research_dashboard",
+  "semantics": {
+    "historical_retraining": "once per outer fold",
+    "monthly_shap_filter": "test-month observations explained by that fold model",
+    "live_retraining": "once per monthly execution",
+    "shap_unit": "raw XGBoost margin / log-odds",
+    "shap_sampling": "80 rows per fold; 1200 total"
+  },
+  "counts": {
+    "created": "2026-07-27T23:26:10.781030+02:00",
+    "test_start": "2011-08-01",
+    "test_end": "2025-11-01",
+    "test_months": 172,
+    "shap_rows": 1200,
+    "shap_features": 185,
+    "shap_months": 172
+  },
+  "sources": [
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_top5_vs_top10_quarantine_v7_20260726/monthly_portfolios.parquet",
+      "sha256": "3245c103613f0fb71232afc1210f14bb93690920eff78019eb28ba02611236b5",
+      "bytes": 53294
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_top5_vs_top10_quarantine_v7_20260726/monthly_portfolio_returns.csv",
+      "sha256": "f74fb28b8235e9ba81bfe900325cbcd37f3f6393bff98d5d7f853a5111e08857",
+      "bytes": 16236
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_top5_vs_top10_quarantine_v7_20260726/performance_legacy_convention.csv",
+      "sha256": "fd5e03762804f8774382132a7dc4cf9753c0e582496f525941ef3800b586edfc",
+      "bytes": 5075
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_top5_vs_top10_quarantine_v7_20260726/annual_returns_wide.csv",
+      "sha256": "b758769540a838d9ba7934e05c9eac2fc49ed9dac5da5d21e7bf4ace77bd7e64",
+      "bytes": 5972
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_top5_vs_top10_quarantine_v7_20260726/cost_sensitivity.csv",
+      "sha256": "448958dee387449343744aa4dd7cfb8e56cf6c6b18a21089c45e47b8419a0813",
+      "bytes": 14805
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_top5_vs_top10_quarantine_v7_20260726/paired_block_bootstrap.csv",
+      "sha256": "fc8beb4e87e43d74bd8dc41fbfcd12b029c3a53fe91da0fa2a01594c11ef165c",
+      "bytes": 4886
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_top5_vs_top10_quarantine_v7_20260726/promotion_gates.csv",
+      "sha256": "472069c966fd628a9121ab7d414c8b7af918f71815e9061ef4beaf7a9a140143",
+      "bytes": 153
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_top5_vs_top10_quarantine_v7_20260726/rank_bucket_diagnostics.csv",
+      "sha256": "d0351a517561dd66c8fae90902cd293b70a655f1af08449475692167982490ce",
+      "bytes": 732
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_top5_vs_top10_quarantine_v7_20260726/alpha_shap_feature_lexicon.csv",
+      "sha256": "bbd206b756b71d2eaaa8c8c5e5e9eed5f0ba0c0307cbe723661850755c931624",
+      "bytes": 65176
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_long_history_ticker_quarantine_v6_20260726/classification_h06/shap_samples.parquet",
+      "sha256": "af7b531c6bc902356f2942d4896c75c2230c9310e328ed7635bec2360c479f94",
+      "bytes": 576242
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_long_history_ticker_quarantine_v6_20260726/model_horizon_summary.csv",
+      "sha256": "c65bc4f2174b97b15045b8d5365a753955b857e09315386981156c6978f9287b",
+      "bytes": 906
+    },
+    {
+      "path": "outputs/multihorizon_boosting/screening_clean_20260725/model_horizon_summary.csv",
+      "sha256": "f465fa6c8474fe2f9d39b0f6a38ccaa49d0db1f63daa69f9b71b7f561adc192d",
+      "bytes": 8858
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_winners_pit_ema_only_20260725/model_horizon_summary.csv",
+      "sha256": "9ecc408a8f2b067a2bf09e1e2d16935c2dac7aabbf00c0d9b9e25e8a61beb7a4",
+      "bytes": 8837
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_risk_overlay_ticker_quarantine_v6_20260726/risk_model_metrics.csv",
+      "sha256": "aadb191f11268875e223f9a9511f96a8987717928932184955ff1a49fc03861d",
+      "bytes": 2234
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_risk_overlay_ticker_quarantine_v6_20260726/allocation_performance_legacy_convention.csv",
+      "sha256": "3991cb4b5f4851683b7803d1b3af39bb21f424c3830699f726e57a9b62976b91",
+      "bytes": 2336
+    },
+    {
+      "path": "outputs/multihorizon_boosting/legacy_ema_risk_overlay_ticker_quarantine_v6_20260726/allocation_acceptance_gates.csv",
+      "sha256": "7dbccfcbd30f5b55ea43c5c08264842a8896e193a2c457e039b18e4b825ed721",
+      "bytes": 260
+    },
+    {
+      "path": "outputs/live_alpha/ema_classification_h6_202606_20260727_production_candidate_v3/manifest.json",
+      "sha256": "b828d182c412cc713b455e51efdb04a50e0537c0e05182b87004dd5185f174fa",
+      "bytes": 13538
+    },
+    {
+      "path": "outputs/live_alpha/ema_classification_h6_202606_20260727_production_candidate_v3/portfolio_top5.csv",
+      "sha256": "7eb502dc861bd08d258b91ef5efaaf4670d579bb9356967ce655be797120d948",
+      "bytes": 636
+    },
+    {
+      "path": "outputs/live_alpha/ema_classification_h6_202606_20260727_production_candidate_v3/portfolio_top10.csv",
+      "sha256": "97a6f14c2717fb0876c30198275e0059884efb5b1a8e56010309f333408745f9",
+      "bytes": 1151
+    },
+    {
+      "path": "outputs/live_alpha/ema_classification_h6_202606_20260727_production_candidate_v3/legacy_portfolio_same_holding_month.csv",
+      "sha256": "3dace0d4524e8ecbe8c6c527db1b27ca3ee0cbb6042714d75f4d836fae5c7875",
+      "bytes": 283
+    }
+  ]
+}

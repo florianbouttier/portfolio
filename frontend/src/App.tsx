@@ -45,7 +45,7 @@ import { downloadCsv } from "./utils/csv";
 const DEFAULT_BENCHMARK_SYMBOL = "SPY";
 const THEME_STORAGE_KEY = "alpharank-theme";
 
-type AppView = "dashboard" | "focus" | "risk" | "correlation" | "docs";
+type AppView = "dashboard" | "focus" | "risk" | "correlation" | "research" | "docs";
 
 function formatPctMagnitude(value: number): string {
   const scaled = value * 100;
@@ -441,6 +441,36 @@ function DocumentationView() {
           {performanceMethodologyMarkdown}
         </ReactMarkdown>
       </article>
+    </section>
+  );
+}
+
+function AlphaResearchView() {
+  return (
+    <section className="research-view">
+      <div className="research-toolbar">
+        <div>
+          <span className="panel-kicker">AlphaRank research</span>
+          <h2>Legacy EMA, boosting, SHAP, risque et production</h2>
+          <p>
+            Centre complet avec ses huit sous-onglets, les 172 mois de backtest
+            et les 185 variables explicatives.
+          </p>
+        </div>
+        <a
+          className="button research-open-link"
+          href="/research/alpharank_research_center.html"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Ouvrir en plein écran
+        </a>
+      </div>
+      <iframe
+        className="research-frame"
+        src="/research/alpharank_research_center.html"
+        title="Centre de recherche AlphaRank"
+      />
     </section>
   );
 }
@@ -1050,7 +1080,18 @@ export default function App() {
   const pageTitle = "Portfolio monitoring";
   const pageSubtitle = "Florian Bouttier";
   const focusAccountNote = benchmarkEnabled ? `Benchmark ${benchmarkSymbol}` : "Benchmark off";
-  const pageKicker = view === "dashboard" ? "Dashboard" : view === "focus" ? "Today focus" : view === "risk" ? "Risk" : view === "correlation" ? "Correlation" : "Documentation";
+  const pageKicker =
+    view === "dashboard"
+      ? "Dashboard"
+      : view === "focus"
+        ? "Today focus"
+        : view === "risk"
+          ? "Risk"
+          : view === "correlation"
+            ? "Correlation"
+            : view === "research"
+              ? "Alpha research"
+              : "Documentation";
   const nextThemeLabel = themeMode === "dark" ? "Light mode" : "Dark mode";
   const pageWindowLabel =
     view === "focus"
@@ -1117,6 +1158,13 @@ export default function App() {
               >
                 Documentation
               </button>
+              <button
+                type="button"
+                className={`sidebar-tab ${view === "research" ? "is-active" : ""}`}
+                onClick={() => setView("research")}
+              >
+                Alpha research
+              </button>
             </nav>
 
             <article className="sidebar-card">
@@ -1173,7 +1221,7 @@ export default function App() {
             </section>
             ) : null}
 
-            {view !== "docs" ? (
+            {view !== "docs" && view !== "research" ? (
             <section className="summary-strip">
               <BalanceCard
                 label="Invested positions"
@@ -1203,6 +1251,7 @@ export default function App() {
             ) : null}
 
         {view === "docs" ? <DocumentationView /> : null}
+        {view === "research" ? <AlphaResearchView /> : null}
 
         {view === "focus" ? (
         <section className="panel focus-panel">

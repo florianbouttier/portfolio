@@ -71,8 +71,13 @@ Cloudflare will print a public `https://*.trycloudflare.com` URL. Open that URL 
 make install
 make run
 make expose
+make research-sync
 make stop
 ```
+
+`make research-sync` copies the complete AlphaRank research center from the
+sibling `alpharank` repository into the website. Production builds run this
+synchronization automatically before Vite builds the site.
 
 ## Production on a Mac mini
 

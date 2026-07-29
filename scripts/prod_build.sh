@@ -22,6 +22,7 @@ if [[ ! -d "$ROOT_DIR/frontend/node_modules" ]]; then
 fi
 
 echo "Building frontend bundle for production"
+"$ROOT_DIR/scripts/sync_alpharank_research_center.sh"
 (
   cd "$ROOT_DIR/frontend"
   export PATH="$NODE_BIN_DIR:$PATH"
