@@ -571,32 +571,6 @@ class AnalyticsEngine:
                 ypx = pl.concat(yahoo_rows, how="vertical_relaxed")
                 px = pl.concat([px, ypx], how="vertical_relaxed") if not px.is_empty() else ypx
 
-        present = set(px.select("symbol").unique().get_column("symbol").to_list()) if not px.is_empty() else set()
-        missing = [s for s in symbols if s not in present]
-        if missing:
-            pos_latest = self._positions_latest(account=account)
-            if not pos_latest.is_empty():
-                mark_map = {
-                    row["symbol"]: float(row["mark_price"])
-                    for row in pos_latest.to_dicts()
-                    if row.get("symbol") in missing and row.get("mark_price") is not None and float(row["mark_price"]) > 0
-                }
-                if mark_map:
-                    cal = _date_range(start, end)
-                    fallback_rows = (
-                        pl.DataFrame({"symbol": list(mark_map.keys())})
-                        .lazy()
-                        .join(cal.lazy(), how="cross")
-                        .with_columns(
-                            pl.col("symbol")
-                            .replace_strict(mark_map, return_dtype=pl.Float64)
-                            .alias("close")
-                        )
-                        .select(["date", "symbol", "close"])
-                        .collect()
-                    )
-                    px = pl.concat([px, fallback_rows], how="vertical_relaxed") if not px.is_empty() else fallback_rows
-
         if px.is_empty():
             return px
         return px.sort(["symbol", "date"]).unique(subset=["date", "symbol"], keep="last")

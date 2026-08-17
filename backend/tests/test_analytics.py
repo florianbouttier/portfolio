@@ -903,6 +903,40 @@ def test_portfolio_summary_returns_positions_and_cash_breakdown(
     assert payload["cash_rows"][0]["currency"] == "EUR"
 
 
+def test_current_mark_is_never_backfilled_into_history(
+    isolated_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    current_mark = pl.DataFrame(
+        {
+            "date": [date(2024, 1, 6)],
+            "account": ["CTO"],
+            "account_id": ["U1"],
+            "symbol": ["MISSING"],
+            "quantity": [2.0],
+            "mark_price": [123.45],
+            "market_value": [246.90],
+            "currency": ["EUR"],
+        }
+    )
+    current_mark.write_parquet(settings.positions_current_parquet)
+
+    engine = AnalyticsEngine()
+    empty_prices = pl.DataFrame({"date": [], "symbol": [], "close": []})
+    monkeypatch.setattr(engine, "_local_prices_for_symbols", lambda *_args: empty_prices)
+    monkeypatch.setattr(engine, "_fetch_yfinance_history", lambda *_args: empty_prices)
+    monkeypatch.setattr(engine, "_fetch_yahoo_chart_history", lambda *_args: empty_prices)
+
+    prices = engine._prices_for_symbols(
+        ["MISSING"],
+        date(2024, 1, 1),
+        date(2024, 1, 6),
+        account="CTO",
+    )
+
+    assert prices.is_empty()
+
+
 def test_engine_uses_demo_transactions_only_when_real_sources_are_empty(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
