@@ -18,7 +18,12 @@ except Exception:  # noqa: BLE001
 from app.core.config import settings
 from app.services.account_symbols import market_symbol_candidates
 from app.services.live_valuation import _fx_rate as _live_fx_rate
-from app.services.portfolio_data import read_current_positions, read_transaction_ledger
+from app.services.portfolio_data import (
+    read_current_positions,
+    read_positions_history,
+    read_transaction_ledger,
+)
+from app.services.freshness import build_freshness_contract
 from app.services.price_loader import load_prices
 from app.services.price_vintages import FrozenPriceHistoryCache
 
@@ -163,6 +168,15 @@ class AnalyticsEngine:
 
     def refresh_prices(self) -> None:
         self.prices = load_prices()
+
+    def freshness_contract(self, account: str, *, as_of: date | None = None) -> dict[str, object]:
+        payload = build_freshness_contract(
+            positions=read_positions_history(account=account),
+            transactions=read_transaction_ledger(account=account),
+            prices=self.prices,
+            as_of=as_of or date.today(),
+        )
+        return {"account": account, **payload}
 
     def _transactions(self, account: str | None = None) -> pl.DataFrame:
         return read_transaction_ledger(account=account)

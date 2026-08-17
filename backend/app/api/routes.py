@@ -14,6 +14,7 @@ from app.models.schemas import (
     CorrelationResponse,
     CurrencyImpactResponse,
     FocusTodayResponse,
+    FreshnessResponse,
     HoldingsResponse,
     IngestResponse,
     MetricsResponse,
@@ -91,6 +92,15 @@ def get_portfolio_bounds(
     account = account.upper()
     bounds = engine.account_bounds(account)
     return PortfolioBoundsResponse(account=account, start=bounds.start, end=bounds.end)
+
+
+@router.get("/portfolio/freshness", response_model=FreshnessResponse)
+def get_portfolio_freshness(
+    account: str = Query(default="CTO"),
+    as_of: date | None = Query(default=None),
+) -> FreshnessResponse:
+    payload = engine.freshness_contract(account.upper(), as_of=as_of)
+    return FreshnessResponse(**payload)
 
 
 @router.get("/portfolio/summary", response_model=PortfolioSummaryResponse)

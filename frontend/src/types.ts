@@ -22,6 +22,22 @@ export interface PortfolioBoundsResponse {
   end: string;
 }
 
+export interface FreshnessSourceRow {
+  source: "positions" | "cash" | "transactions" | "prices" | "fx" | "valuation";
+  observed_through: string | null;
+  age_days: number | null;
+  staleness_threshold_days: number;
+  status: "current" | "stale" | "missing" | "future_invalid";
+}
+
+export interface FreshnessResponse {
+  account: Account;
+  as_of: string;
+  status: "final" | "provisional";
+  sources: FreshnessSourceRow[];
+  warnings: string[];
+}
+
 export interface ValueBreakdownRow {
   currency: string;
   native_value: number;

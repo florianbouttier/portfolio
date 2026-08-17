@@ -12,6 +12,7 @@ import {
   fetchHoldings,
   fetchPortfolioComposition,
   fetchPortfolioBounds,
+  fetchPortfolioFreshness,
   fetchPortfolioChanges,
   fetchPortfolioMetrics,
   fetchPortfolioSeries,
@@ -25,6 +26,7 @@ import type {
   CorrelationResponse,
   CurrencyImpactResponse,
   FocusTodayResponse,
+  FreshnessResponse,
   HoldingsResponse,
   MetricsResponse,
   PortfolioActivityResponse,
@@ -523,6 +525,7 @@ export default function App() {
   const [riskProfile, setRiskProfile] = useState<RiskProfileResponse | null>(null);
   const [correlationProfile, setCorrelationProfile] = useState<CorrelationResponse | null>(null);
   const [summary, setSummary] = useState<PortfolioSummaryResponse | null>(null);
+  const [freshness, setFreshness] = useState<FreshnessResponse | null>(null);
 
   const includeSymbols = useMemo(() => asInputSymbols(includeSymbolsRaw), [includeSymbolsRaw]);
   const excludeSymbols = useMemo(() => asInputSymbols(excludeSymbolsRaw), [excludeSymbolsRaw]);
@@ -540,21 +543,24 @@ export default function App() {
     async function loadBounds(): Promise<void> {
       try {
         setBoundsLoading(true);
-        const [bounds, summaryResponse] = await Promise.all([
+        const [bounds, summaryResponse, freshnessResponse] = await Promise.all([
           fetchPortfolioBounds(account),
           fetchPortfolioSummary(account),
+          fetchPortfolioFreshness(account),
         ]);
         if (canceled) return;
         const nextWindow = buildDefaultWindow(bounds.start);
         setStart(nextWindow.start);
         setEnd(nextWindow.end);
         setSummary(summaryResponse);
+        setFreshness(freshnessResponse);
       } catch (err) {
         if (!canceled) {
           setDashboardError(err instanceof Error ? err.message : "Unable to load account bounds");
           setStart("");
           setEnd("");
           setSummary(null);
+          setFreshness(null);
         }
       } finally {
         if (!canceled) {
@@ -571,6 +577,7 @@ export default function App() {
     setStart("");
     setEnd("");
     setSummary(null);
+    setFreshness(null);
     setSeries(null);
     setBenchmarkSeries(null);
     setMetrics(null);
@@ -1218,6 +1225,25 @@ export default function App() {
                   <strong>{signedPct(dashboardFxImpact)}</strong>
                   <small>{signedNum(currencyImpact?.total_fx_pnl_base ?? 0)} EUR on selected period</small>
                 </div>
+            </section>
+            ) : null}
+
+            {view !== "docs" && view !== "research" && freshness ? (
+            <section className={`freshness-banner freshness-${freshness.status}`}>
+              <div>
+                <span className="panel-kicker">Data contract</span>
+                <strong>{freshness.status === "final" ? "Final" : "Provisional"}</strong>
+              </div>
+              <div className="freshness-sources">
+                {freshness.sources.map((source) => (
+                  <span key={source.source} className={`freshness-source freshness-source-${source.status}`}>
+                    {source.source}: {source.observed_through ?? "missing"}
+                  </span>
+                ))}
+              </div>
+              {freshness.warnings.length > 0 ? (
+                <small>Warnings: {freshness.warnings.join(" · ")}</small>
+              ) : null}
             </section>
             ) : null}
 

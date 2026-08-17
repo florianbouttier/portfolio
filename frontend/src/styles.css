@@ -1937,3 +1937,44 @@ select:focus,
     height: calc(100vh - 120px);
   }
 }
+/* Per-source data freshness contract. */
+.freshness-banner {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin: 0 0 1rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border-color, #d8dee9);
+  border-left: 4px solid #3a7d5d;
+  border-radius: 0.75rem;
+}
+
+.freshness-provisional {
+  border-left-color: #c47b18;
+  background: color-mix(in srgb, #c47b18 8%, transparent);
+}
+
+.freshness-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.freshness-source {
+  padding: 0.2rem 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-size: 0.78rem;
+}
+
+.freshness-source-stale,
+.freshness-source-missing,
+.freshness-source-future_invalid {
+  color: #a65f00;
+  font-weight: 700;
+}
+
+.freshness-banner > small {
+  grid-column: 1 / -1;
+}

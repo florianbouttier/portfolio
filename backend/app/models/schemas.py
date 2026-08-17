@@ -66,6 +66,22 @@ class PortfolioBoundsResponse(BaseModel):
     end: date
 
 
+class FreshnessSourceRow(BaseModel):
+    source: str
+    observed_through: date | None
+    age_days: int | None
+    staleness_threshold_days: int
+    status: str
+
+
+class FreshnessResponse(BaseModel):
+    account: Account
+    as_of: date
+    status: str
+    sources: list[FreshnessSourceRow]
+    warnings: list[str]
+
+
 class ValueBreakdownRow(BaseModel):
     currency: str
     native_value: float
