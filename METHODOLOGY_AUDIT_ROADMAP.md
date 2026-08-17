@@ -3,7 +3,7 @@
 - Dernière mise à jour : 2026-08-17
 - Périmètre : dépôt `portfolio` et moteur de recherche du dépôt frère `../alpharank`
 - État : feuille de route initiale issue de l'audit ; aucune correction méthodologique encore déclarée réalisée
-- Commit de création du document : à renseigner après commit
+- Commit de création du document : `bafe06ba1afbbebb6e64657fae85db4422d5abc9`
 
 ## 1. Objectif et règle de non-réécriture
 
@@ -329,7 +329,7 @@ Ajouter une ligne à chaque changement de statut. Ne pas modifier les anciennes 
 
 | Date UTC | ID | Responsable | Cible | Ancien statut | Nouveau statut | Commit | Preuve / commande / artefact | Note |
 |---|---|---|---|---|---|---|---|---|
-| 2026-08-17 | `ROADMAP` | — | Initialisation | — | Créée | — | Audit code, données, artefacts et tests des deux dépôts | Première version ; aucune remédiation déclarée réalisée |
+| 2026-08-17 | `ROADMAP` | — | Initialisation | — | Créée | `bafe06ba1afbbebb6e64657fae85db4422d5abc9` | Audit code, données, artefacts et tests des deux dépôts | Première version ; aucune remédiation déclarée réalisée |
 
 ## 12. Registre des baselines et publications
 
