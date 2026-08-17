@@ -7,6 +7,7 @@ import io
 import json
 from pathlib import Path
 from urllib.parse import quote_plus
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
@@ -14,13 +15,34 @@ from zoneinfo import ZoneInfo
 import polars as pl
 
 from app.core.config import settings
+from app.analytics.fallbacks import AnalyticsFallbackError, PriceProviderUnavailableError, runtime_fallback_lineage
 from app.services.account_symbols import market_symbol_candidates
 from app.services.portfolio_data import read_current_positions, read_positions_history, read_transaction_ledger
 
 try:
     import yfinance as yf
-except Exception:  # noqa: BLE001
+except ImportError:
     yf = None
+
+FALLBACK_EXCEPTIONS = (
+    AttributeError,
+    IndexError,
+    KeyError,
+    OSError,
+    RuntimeError,
+    TimeoutError,
+    TypeError,
+    UnicodeDecodeError,
+    URLError,
+    ValueError,
+    json.JSONDecodeError,
+    ET.ParseError,
+)
+
+
+def _record_fallback(source: str, cause: BaseException, fallback: str) -> None:
+    error_class = PriceProviderUnavailableError if source.startswith(("yahoo", "yfinance", "stooq")) else AnalyticsFallbackError
+    runtime_fallback_lineage.record(error_class(source, cause), fallback=fallback)
 
 YAHOO_QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote?symbols={symbols}"
 YAHOO_QUOTE_URL_FALLBACK = "https://query2.finance.yahoo.com/v7/finance/quote?symbols={symbols}"
@@ -106,7 +128,8 @@ def _fetch_last_prices_http(symbols: list[str]) -> dict[str, float]:
             with urlopen(req, timeout=5) as response:  # nosec B310
                 payload = json.loads(response.read().decode("utf-8"))
             break
-        except Exception:  # noqa: BLE001
+        except FALLBACK_EXCEPTIONS as exc:
+            _record_fallback("yahoo-live-http", exc, "next-yahoo-endpoint")
             continue
 
     if payload is None:
@@ -140,7 +163,8 @@ def _fetch_quote_payload_http(symbols: list[str]) -> dict[str, dict[str, object]
             with urlopen(req, timeout=5) as response:  # nosec B310
                 payload = json.loads(response.read().decode("utf-8"))
             break
-        except Exception:  # noqa: BLE001
+        except FALLBACK_EXCEPTIONS as exc:
+            _record_fallback("yahoo-quote-http", exc, "next-yahoo-endpoint")
             continue
 
     if payload is None:
@@ -189,7 +213,8 @@ def _fetch_intraday_chart_bundle_http(symbol: str, start: datetime, end: datetim
         try:
             with urlopen(req, timeout=6) as response:  # nosec B310
                 payload = json.loads(response.read().decode("utf-8"))
-        except Exception:  # noqa: BLE001
+        except FALLBACK_EXCEPTIONS as exc:
+            _record_fallback(f"yahoo-intraday:{symbol}:{interval}", exc, "next-interval")
             continue
 
         result = payload.get("chart", {}).get("result", [])
@@ -304,7 +329,8 @@ def _fetch_last_prices_stooq(symbols: list[str]) -> dict[str, float]:
         try:
             with urlopen(req, timeout=5) as response:  # nosec B310
                 raw_csv = response.read().decode("utf-8")
-        except Exception:  # noqa: BLE001
+        except FALLBACK_EXCEPTIONS as exc:
+            _record_fallback(f"stooq:{symbol}", exc, "unavailable")
             continue
 
         reader = csv.DictReader(io.StringIO(raw_csv))
@@ -328,7 +354,8 @@ def _fetch_last_prices(symbols: list[str]) -> dict[str, float]:
     if yf is None:
         try:
             prices = _fetch_last_prices_http(canonical_symbols)
-        except Exception:  # noqa: BLE001
+        except FALLBACK_EXCEPTIONS as exc:
+            _record_fallback("yahoo-live-http", exc, "stooq")
             prices = _fetch_last_prices_stooq(canonical_symbols)
     else:
         try:
@@ -341,7 +368,8 @@ def _fetch_last_prices(symbols: list[str]) -> dict[str, float]:
                 progress=False,
                 group_by="ticker",
             )
-        except Exception:  # noqa: BLE001
+        except FALLBACK_EXCEPTIONS as exc:
+            _record_fallback("yfinance-live", exc, "yahoo-live-http")
             data = None
 
         prices: dict[str, float] = {}
@@ -358,7 +386,8 @@ def _fetch_last_prices(symbols: list[str]) -> dict[str, float]:
             for symbol in canonical_symbols:
                 try:
                     close = data[symbol]["Close"].dropna()
-                except Exception:  # noqa: BLE001
+                except FALLBACK_EXCEPTIONS as exc:
+                    _record_fallback(f"yfinance-live-payload:{symbol}", exc, "yahoo-live-http")
                     continue
 
                 if not close.empty:
@@ -368,7 +397,8 @@ def _fetch_last_prices(symbols: list[str]) -> dict[str, float]:
         if missing:
             try:
                 http_prices = _fetch_last_prices_http(missing)
-            except Exception:  # noqa: BLE001
+            except FALLBACK_EXCEPTIONS as exc:
+                _record_fallback("yahoo-live-http", exc, "stooq")
                 http_prices = {}
             prices.update(http_prices)
 
@@ -400,7 +430,8 @@ def _load_persisted_fx_rate(from_ccy: str, to_ccy: str) -> float | None:
         return None
     try:
         payload = json.loads(cache_file.read_text())
-    except Exception:  # noqa: BLE001
+    except FALLBACK_EXCEPTIONS as exc:
+        _record_fallback("fx-cache-read", exc, "unavailable")
         return None
 
     pair = f"{from_ccy.upper()}->{to_ccy.upper()}"
@@ -417,7 +448,8 @@ def _persist_fx_rate(from_ccy: str, to_ccy: str, rate: float) -> None:
     cache_file = _fx_cache_file()
     try:
         payload = json.loads(cache_file.read_text()) if cache_file.exists() else {}
-    except Exception:  # noqa: BLE001
+    except FALLBACK_EXCEPTIONS as exc:
+        _record_fallback("fx-cache-read", exc, "reset-cache")
         payload = {}
 
     base = from_ccy.upper()
@@ -458,7 +490,8 @@ def _fx_rate(from_ccy: str, to_ccy: str, cache: dict[tuple[str, str], float]) ->
         cache[pair] = rate
         _persist_fx_rate(base, quote, rate)
         return rate
-    except Exception:  # noqa: BLE001
+    except FALLBACK_EXCEPTIONS as exc:
+        _record_fallback(f"yahoo-fx:{direct_symbol}", exc, "inverse-symbol")
         try:
             inverse_prices = _fetch_last_prices([inverse_symbol])
             inv = inverse_prices[inverse_symbol]
@@ -468,13 +501,15 @@ def _fx_rate(from_ccy: str, to_ccy: str, cache: dict[tuple[str, str], float]) ->
             cache[pair] = rate
             _persist_fx_rate(base, quote, rate)
             return rate
-        except Exception:  # noqa: BLE001
+        except FALLBACK_EXCEPTIONS as exc:
+            _record_fallback(f"yahoo-fx:{inverse_symbol}", exc, "frankfurter")
             try:
                 rate = _fx_rate_frankfurter(base, quote)
                 cache[pair] = rate
                 _persist_fx_rate(base, quote, rate)
                 return rate
-            except Exception:  # noqa: BLE001
+            except FALLBACK_EXCEPTIONS as exc:
+                _record_fallback(f"frankfurter:{base}->{quote}", exc, "persisted-rate")
                 persisted_rate = _load_persisted_fx_rate(base, quote)
                 if persisted_rate is not None:
                     cache[pair] = persisted_rate
@@ -560,7 +595,8 @@ def _parse_trade_markers_from_latest_flex(account: str) -> pl.DataFrame:
     account_map = _account_id_map_from_positions()
     try:
         root = ET.fromstring(xml_path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
+    except FALLBACK_EXCEPTIONS as exc:
+        _record_fallback("ibkr-flex-xml", exc, "unavailable")
         return empty
 
     rows: list[dict[str, object]] = []
@@ -1143,7 +1179,8 @@ def portfolio_focus_today(
 
     try:
         fallback_prices = _fetch_last_prices(chart_symbols)
-    except Exception:  # noqa: BLE001
+    except FALLBACK_EXCEPTIONS as exc:
+        _record_fallback("focus-last-prices", exc, "unavailable")
         fallback_prices = {}
 
     allow_live_quotes = target_date == now_utc.astimezone(PARIS_TZ).date()

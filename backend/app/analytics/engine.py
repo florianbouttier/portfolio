@@ -4,18 +4,20 @@ from datetime import date, datetime, timedelta, timezone
 import json
 from math import prod, sqrt
 from urllib.parse import quote
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 import numpy as np
 import polars as pl
 try:
     import yfinance as yf
-except Exception:  # noqa: BLE001
+except ImportError:
     yf = None
 
 from app.core.config import settings
 from app.analytics.attribution import future_link_factors
 from app.analytics.cashflows import modified_dietz as _modified_dietz
+from app.analytics.fallbacks import PriceProviderUnavailableError, runtime_fallback_lineage
 from app.analytics.ingestion import QueryWindow
 from app.analytics.performance import xirr as _xirr
 from app.analytics.positions import investable_symbol_expr as _investable_symbol_expr
@@ -42,6 +44,7 @@ class AnalyticsEngine:
     def __init__(self) -> None:
         self.prices = load_prices()
         self.price_vintages = FrozenPriceHistoryCache(settings.price_vintages_dir)
+        self.fallback_lineage = runtime_fallback_lineage
 
     def refresh_prices(self) -> None:
         self.prices = load_prices()
@@ -54,6 +57,9 @@ class AnalyticsEngine:
             as_of=as_of or date.today(),
         )
         return {"account": account, **payload}
+
+    def fallback_contract(self) -> dict[str, object]:
+        return self.fallback_lineage.contract()
 
     def _transactions(self, account: str | None = None) -> pl.DataFrame:
         return read_transaction_ledger(account=account)
@@ -204,6 +210,10 @@ class AnalyticsEngine:
         if not symbols:
             return pl.DataFrame({"date": [], "symbol": [], "close": []})
         if yf is None:
+            self.fallback_lineage.record(
+                PriceProviderUnavailableError("yfinance", ImportError("yfinance is unavailable")),
+                fallback="yahoo-chart",
+            )
             return pl.DataFrame({"date": [], "symbol": [], "close": []})
 
         try:
@@ -217,7 +227,11 @@ class AnalyticsEngine:
                 progress=False,
                 group_by="ticker",
             )
-        except Exception:
+        except (OSError, ValueError, TypeError, RuntimeError, KeyError) as exc:
+            self.fallback_lineage.record(
+                PriceProviderUnavailableError("yfinance", exc),
+                fallback="yahoo-chart",
+            )
             return pl.DataFrame({"date": [], "symbol": [], "close": []})
 
         rows: list[dict[str, object]] = []
@@ -235,7 +249,11 @@ class AnalyticsEngine:
                     close_series = data[symbol]["Close"].dropna()
                     for idx, val in close_series.items():
                         rows.append({"date": idx.date(), "symbol": symbol, "close": float(val)})
-        except Exception:
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+            self.fallback_lineage.record(
+                PriceProviderUnavailableError("yfinance-payload", exc),
+                fallback="yahoo-chart",
+            )
             return pl.DataFrame({"date": [], "symbol": [], "close": []})
 
         if not rows:
@@ -294,7 +312,12 @@ class AnalyticsEngine:
         try:
             with urlopen(request, timeout=6) as response:  # nosec B310
                 payload = json.loads(response.read().decode("utf-8"))
-        except Exception:
+        except (OSError, TimeoutError, URLError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            fallback = "symbol-alias" if requested_symbol == fetch_symbol else "unavailable"
+            self.fallback_lineage.record(
+                PriceProviderUnavailableError(f"yahoo-chart:{fetch_symbol}", exc),
+                fallback=fallback,
+            )
             if requested_symbol == fetch_symbol:
                 for candidate in market_symbol_candidates(requested_symbol)[1:]:
                     retry = self._fetch_yahoo_chart_history_candidate(requested_symbol, candidate, start, end)

@@ -13,6 +13,7 @@ from app.models.schemas import (
     BenchmarkSeriesResponse,
     CorrelationResponse,
     CurrencyImpactResponse,
+    FallbackLineageResponse,
     FocusTodayResponse,
     FreshnessResponse,
     HoldingsResponse,
@@ -101,6 +102,11 @@ def get_portfolio_freshness(
 ) -> FreshnessResponse:
     payload = engine.freshness_contract(account.upper(), as_of=as_of)
     return FreshnessResponse(**payload)
+
+
+@router.get("/portfolio/fallbacks", response_model=FallbackLineageResponse)
+def get_portfolio_fallbacks() -> FallbackLineageResponse:
+    return FallbackLineageResponse(**engine.fallback_contract())
 
 
 @router.get("/portfolio/summary", response_model=PortfolioSummaryResponse)

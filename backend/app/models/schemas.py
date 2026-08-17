@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from enum import Enum
 from typing import Optional
 
@@ -80,6 +80,22 @@ class FreshnessResponse(BaseModel):
     status: str
     sources: list[FreshnessSourceRow]
     warnings: list[str]
+
+
+class FallbackEventRow(BaseModel):
+    source: str
+    error_type: str
+    cause_type: str
+    cause: str
+    fallback: str
+    degraded: bool
+    observed_at: datetime
+
+
+class FallbackLineageResponse(BaseModel):
+    status: str
+    fallback_count: int
+    events: list[FallbackEventRow]
 
 
 class ValueBreakdownRow(BaseModel):

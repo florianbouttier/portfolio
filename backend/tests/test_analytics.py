@@ -4,10 +4,12 @@ from datetime import date
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
 
+import app.analytics.engine as engine_module
 from app.analytics.engine import AnalyticsEngine
 from app.core.config import settings
 from app.services.ingest import normalize_transactions
@@ -960,6 +962,41 @@ def test_analytics_module_split_preserves_economic_hash(isolated_env: None) -> N
     ).hexdigest()
 
     assert economic_hash == "56ee2d92045c3ce7c91607f8d36756fe0f0308dc63791e2d389df0a64b04435c"
+
+
+def test_fallback_is_visible_and_typed(
+    isolated_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_download(**_kwargs: object) -> None:
+        raise OSError("provider offline")
+
+    monkeypatch.setattr(engine_module, "yf", SimpleNamespace(download=fail_download))
+    engine = AnalyticsEngine()
+    engine.fallback_lineage.clear()
+
+    prices = engine._fetch_yfinance_history(
+        ["AAA"],
+        date(2024, 1, 1),
+        date(2024, 1, 6),
+    )
+    contract = engine.fallback_contract()
+
+    assert prices.is_empty()
+    assert contract["status"] == "degraded"
+    assert contract["fallback_count"] == 1
+    assert contract["events"] == [
+        {
+            "source": "yfinance",
+            "error_type": "PriceProviderUnavailableError",
+            "cause_type": "OSError",
+            "cause": "provider offline",
+            "fallback": "yahoo-chart",
+            "degraded": True,
+            "observed_at": contract["events"][0]["observed_at"],
+        }
+    ]
+    engine.fallback_lineage.clear()
 
 
 def test_engine_uses_demo_transactions_only_when_real_sources_are_empty(
