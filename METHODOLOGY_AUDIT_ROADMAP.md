@@ -2,7 +2,7 @@
 
 - Dernière mise à jour : 2026-08-17
 - Périmètre : dépôt `portfolio` et moteur de recherche du dépôt frère `../alpharank`
-- État : feuille de route initiale issue de l'audit ; aucune correction méthodologique encore déclarée réalisée
+- État : deux corrections P0 implémentées ; replay causal `v2` et promotion encore à faire
 - Commit de création du document : `bafe06ba1afbbebb6e64657fae85db4422d5abc9`
 
 ## 1. Objectif et règle de non-réécriture
@@ -133,23 +133,23 @@ tâche qui n'y est pas effectivement implémentée.
 
 Une gate n'est franchie que lorsque toutes ses tâches P0 et P1 sont `Validé`.
 
-### Tableau de progression initial
+### Tableau de progression courant
 
-| Catégorie | Total | P0 | P1 | P2 | Validé | Progression |
-|---|---:|---:|---:|---:|---:|---:|
-| Gouvernance | 5 | 2 | 3 | 0 | 0 | 0 % |
-| Prix et vintages | 3 | 0 | 3 | 0 | 0 | 0 % |
-| Univers et secteurs | 4 | 1 | 3 | 0 | 0 | 0 % |
-| Fondamentaux | 4 | 1 | 1 | 2 | 0 | 0 % |
-| Boosting | 6 | 3 | 3 | 0 | 0 | 0 % |
-| Legacy | 4 | 0 | 3 | 1 | 0 | 0 % |
-| Simulation | 4 | 2 | 1 | 1 | 0 | 0 % |
-| Dashboard et IBKR | 6 | 1 | 4 | 1 | 0 | 0 % |
-| Qualité et documentation | 5 | 2 | 1 | 2 | 0 | 0 % |
-| **Total** | **41** | **12** | **22** | **7** | **0** | **0 %** |
+| Catégorie | Total | P0 | P1 | P2 | Implémenté | Validé | Progression validée |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Gouvernance | 5 | 2 | 3 | 0 | 0 | 0 | 0 % |
+| Prix et vintages | 3 | 0 | 3 | 0 | 0 | 0 | 0 % |
+| Univers et secteurs | 4 | 1 | 3 | 0 | 0 | 0 | 0 % |
+| Fondamentaux | 4 | 1 | 1 | 2 | 0 | 0 | 0 % |
+| Boosting | 6 | 3 | 3 | 0 | 1 | 0 | 0 % |
+| Legacy | 4 | 0 | 3 | 1 | 0 | 0 | 0 % |
+| Simulation | 4 | 2 | 1 | 1 | 1 | 0 | 0 % |
+| Dashboard et IBKR | 6 | 1 | 4 | 1 | 0 | 0 | 0 % |
+| Qualité et documentation | 5 | 2 | 1 | 2 | 0 | 0 | 0 % |
+| **Total** | **41** | **12** | **22** | **7** | **2** | **0** | **0 %** |
 
-Mettre ce tableau à jour dans le même commit que tout changement de statut. Le total
-des criticités doit toujours égaler le total des tâches.
+Mettre ce tableau à jour dans le commit documentaire de suivi immédiatement après
+chaque commit d'action. Le total des criticités doit toujours égaler le total des tâches.
 
 ## 6. Roadmap détaillée
 
@@ -193,7 +193,7 @@ des criticités doit toujours égaler le total des tâches.
 
 | ID | Criticité | Changement et dépendances | Test associé et critère d'acceptation | Statut | Commit | Effet historique |
 |---|---|---|---|---|---|---|
-| `BST-001` | P0 | Classer tous les candidats éligibles avec le score disponible à la décision, sélectionner Top N, puis seulement joindre le rendement réalisé. Ne jamais filtrer sur `future_return_1m` avant sélection. | `test_selection_ignores_future_return_availability` : rendre nul le rendement futur d'un candidat sans changer le Top N ; fixtures ANR 2012-10, BBBY 2013-02 et JCP 2013-12. | À faire | — | Nouvelle baseline Boosting obligatoire |
+| `BST-001` | P0 | Classer tous les candidats éligibles avec le score disponible à la décision, sélectionner Top N, puis seulement joindre le rendement réalisé. Ne jamais filtrer sur `future_return_1m` avant sélection. | `test_boosting_selection_ignores_future_return_availability` : rendre nuls les rendements futurs du titre et du benchmark sans changer le Top N. | Implémenté | `36ec9be79a7faa70c1ae4abb93a5bad60f766247` | Nouvelle baseline Boosting obligatoire ; validation finale après replay `v2` |
 | `BST-002` | P0 | Résoudre le rendement terminal total actionnaire pour radiations, faillites, acquisitions et changements de ticker. Dépend de `PRC-002`. | `test_terminal_return_is_included` : cas cash merger, échange d'actions, radiation à perte totale et pont de ticker ; aucun survivant implicite. | À faire | — | Nouvelle baseline Boosting obligatoire |
 | `BST-003` | P0 | Définir la censure de la cible d'entraînement : distinguer horizon non encore réalisé, donnée manquante et événement terminal ; supprimer toute exclusion corrélée à la survie. Dépend de `BST-002`. | `test_training_target_missingness_is_not_survival_filter` : les 1 497 observations sont classées par motif, sans drop générique ; rapport de censure par fold. | À faire | — | Nouvelle baseline modèle obligatoire |
 | `BST-004` | P1 | Corriger ou déprécier `scripts/run_backtest.py`, dont sélection sparse et médiane sont actuellement calculées sur l'échantillon complet avant les folds. | `test_preprocessing_is_fit_inside_each_outer_fold` : mutation du futur sans effet sur features, colonnes retenues et imputations du passé. | À faire | — | Nouvelle baseline pour ce chemin R&D uniquement |
@@ -213,7 +213,7 @@ des criticités doit toujours égaler le total des tâches.
 
 | ID | Criticité | Changement et dépendances | Test associé et critère d'acceptation | Statut | Commit | Effet historique |
 |---|---|---|---|---|---|---|
-| `SIM-001` | P0 | Remplacer `renormalize_available` comme défaut par un mode `raise` ou par un rendement terminal explicitement résolu. | `test_missing_selected_return_fails_closed` : un titre sélectionné sans rendement produit une erreur qualifiée, jamais une redistribution silencieuse. | À faire | — | Nouvelle baseline si des mois réalisés sont touchés |
+| `SIM-001` | P0 | Remplacer `renormalize_available` comme défaut par un mode `raise` ou par un rendement terminal explicitement résolu. | `test_missing_selected_return_fails_closed_by_default` : un titre sélectionné sans rendement produit une erreur qualifiée ; l'ancien replay demande explicitement `renormalize_available`. | Implémenté | `0cf79a9c5c19f2a83b47508e09b27aa885e402ac` | Nouvelle baseline si des mois réalisés sont touchés ; l'ancienne baseline reste reproductible à `2.08e-16` |
 | `SIM-002` | P1 | Calculer le turnover entre les poids dérivés après performance et les nouveaux poids cibles, avec gestion du cash et des entrées/sorties. | `test_turnover_uses_drifted_pretrade_weights` : exemples analytiques à deux actifs et comparaison indépendante. | À faire | — | Nouvelle baseline nette ; ordre de grandeur audité : environ 0,44 point cumulé sur Boosting Top 10 à 10 pb |
 | `SIM-003` | P2 | Ajouter spreads, slippage, impact, minimum de frais, change et scénarios de coûts, séparés des rendements bruts. | `test_cost_model_is_monotonic_and_reconciled` : coût nul reproduit le brut ; coût croissant ne peut améliorer le net ; somme des coûts rapproche le P&L. | À faire | — | Séries nettes nouvelles, brut inchangé |
 | `SIM-004` | P0 | Imposer la frontière causale globale décision-exécution-rendement et intégrer les événements terminaux résolus par `BST-002`. | `test_holding_return_starts_after_trade` : première observation de rendement après exécution ; aucune donnée de la période détenue dans le signal. | À faire | — | Nouvelle baseline si convention actuelle invalide |
@@ -330,6 +330,8 @@ Ajouter une ligne à chaque changement de statut. Ne pas modifier les anciennes 
 | Date UTC | ID | Responsable | Cible | Ancien statut | Nouveau statut | Commit | Preuve / commande / artefact | Note |
 |---|---|---|---|---|---|---|---|---|
 | 2026-08-17 | `ROADMAP` | — | Initialisation | — | Créée | `bafe06ba1afbbebb6e64657fae85db4422d5abc9` | Audit code, données, artefacts et tests des deux dépôts | Première version ; aucune remédiation déclarée réalisée |
+| 2026-08-17 | `BST-001` | Codex | Gate G1 | À faire | Implémenté | `36ec9be79a7faa70c1ae4abb93a5bad60f766247` | Test ciblé 13/13 ; suite complète 256/256 | Sélection indépendante de la disponibilité des rendements futurs ; replay `v2` restant |
+| 2026-08-17 | `SIM-001` | Codex | Gate G1 | À faire | Implémenté | `0cf79a9c5c19f2a83b47508e09b27aa885e402ac` | Tests ciblés 16/16 ; suite complète 257/257 ; parité Legacy max `2.08e-16` | Défaut fail-closed ; renormalisation uniquement explicite pour baseline historique |
 
 ## 12. Registre des baselines et publications
 
