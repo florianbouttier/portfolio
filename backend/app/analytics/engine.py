@@ -20,6 +20,7 @@ from app.services.account_symbols import market_symbol_candidates
 from app.services.live_valuation import _fx_rate as _live_fx_rate
 from app.services.portfolio_data import read_current_positions, read_transaction_ledger
 from app.services.price_loader import load_prices
+from app.services.price_vintages import FrozenPriceHistoryCache
 
 YAHOO_CHART_URL = (
     "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
@@ -158,6 +159,7 @@ def _modified_dietz(
 class AnalyticsEngine:
     def __init__(self) -> None:
         self.prices = load_prices()
+        self.price_vintages = FrozenPriceHistoryCache(settings.price_vintages_dir)
 
     def refresh_prices(self) -> None:
         self.prices = load_prices()
@@ -500,7 +502,15 @@ class AnalyticsEngine:
         remote_candidates = list(dict.fromkeys([*missing, *partial]))
 
         if remote_candidates:
-            ypx = self._fetch_yfinance_history(remote_candidates, start, end)
+            ypx = self.price_vintages.resolve(
+                provider="yfinance",
+                symbols=remote_candidates,
+                start=start,
+                end=end,
+                fetch=lambda: self._fetch_yfinance_history(
+                    remote_candidates, start, end
+                ),
+            )
             if not ypx.is_empty():
                 px = pl.concat([px, ypx], how="vertical_relaxed") if not px.is_empty() else ypx
 
@@ -530,7 +540,18 @@ class AnalyticsEngine:
         ]
         remote_candidates = list(dict.fromkeys([*missing, *partial]))
         if remote_candidates:
-            yahoo_rows = [self._fetch_yahoo_chart_history(symbol, start, end) for symbol in remote_candidates]
+            yahoo_rows = [
+                self.price_vintages.resolve(
+                    provider="yahoo-chart",
+                    symbols=[symbol],
+                    start=start,
+                    end=end,
+                    fetch=lambda symbol=symbol: self._fetch_yahoo_chart_history(
+                        symbol, start, end
+                    ),
+                )
+                for symbol in remote_candidates
+            ]
             yahoo_rows = [frame for frame in yahoo_rows if not frame.is_empty()]
             if yahoo_rows:
                 ypx = pl.concat(yahoo_rows, how="vertical_relaxed")

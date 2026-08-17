@@ -24,6 +24,7 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "sample_transactions_parquet", sample_tx_path)
     monkeypatch.setattr(settings, "ibkr_transactions_parquet", ibkr_tx_path)
     monkeypatch.setattr(settings, "prices_path", prices_path)
+    monkeypatch.setattr(settings, "price_vintages_dir", tmp_path / "price_vintages")
     monkeypatch.setattr(settings, "positions_parquet", positions_path)
     monkeypatch.setattr(settings, "positions_current_parquet", positions_current_path)
 

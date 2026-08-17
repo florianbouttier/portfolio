@@ -9,6 +9,7 @@ class Settings(BaseModel):
     parquet_dir: Path = data_dir / "parquet"
     ibkr_dir: Path = data_dir / "ibkr"
     prices_path: Path = data_dir / "prices" / "prices.csv"
+    price_vintages_dir: Path = data_dir / "cache" / "price_vintages"
     transactions_parquet: Path = parquet_dir / "transactions.parquet"
     sample_transactions_parquet: Path = parquet_dir / "transactions_sample.parquet"
     ibkr_transactions_parquet: Path = parquet_dir / "transactions_ibkr.parquet"
