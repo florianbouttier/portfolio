@@ -19,6 +19,7 @@ from app.models.schemas import (
     HoldingsResponse,
     IngestResponse,
     MetricsResponse,
+    MethodologyIdentityResponse,
     PositionDiffResponse,
     PortfolioActivityResponse,
     PortfolioBoundsResponse,
@@ -30,6 +31,7 @@ from app.models.schemas import (
     WindowImpactResponse,
 )
 from app.services.ingest import ingest_transactions_csv
+from app.services.methodology_identity import load_methodology_identity
 from app.services.portfolio_data import read_latest_position_diffs
 from app.services.live_valuation import portfolio_focus_today
 
@@ -107,6 +109,13 @@ def get_portfolio_freshness(
 @router.get("/portfolio/fallbacks", response_model=FallbackLineageResponse)
 def get_portfolio_fallbacks() -> FallbackLineageResponse:
     return FallbackLineageResponse(**engine.fallback_contract())
+
+
+@router.get("/methodology/identity", response_model=MethodologyIdentityResponse)
+def get_methodology_identity() -> MethodologyIdentityResponse:
+    return MethodologyIdentityResponse(
+        **load_methodology_identity(settings.methodology_identity_path)
+    )
 
 
 @router.get("/portfolio/summary", response_model=PortfolioSummaryResponse)

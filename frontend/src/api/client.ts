@@ -5,6 +5,7 @@ import type {
   CurrencyImpactResponse,
   FocusTodayResponse,
   FreshnessResponse,
+  MethodologyIdentityResponse,
   HoldingsResponse,
   MetricsResponse,
   PortfolioActivityResponse,
@@ -73,6 +74,10 @@ export async function fetchPortfolioBounds(account: string): Promise<PortfolioBo
 export async function fetchPortfolioFreshness(account: string): Promise<FreshnessResponse> {
   const query = toQuery({ account });
   return request<FreshnessResponse>(`/portfolio/freshness?${query}`);
+}
+
+export async function fetchMethodologyIdentity(): Promise<MethodologyIdentityResponse> {
+  return request<MethodologyIdentityResponse>("/methodology/identity");
 }
 
 export async function fetchPortfolioSummary(account: string): Promise<PortfolioSummaryResponse> {

@@ -10,6 +10,7 @@ import {
   fetchBenchmarkSeries,
   fetchFocusToday,
   fetchHoldings,
+  fetchMethodologyIdentity,
   fetchPortfolioComposition,
   fetchPortfolioBounds,
   fetchPortfolioFreshness,
@@ -29,6 +30,7 @@ import type {
   FreshnessResponse,
   HoldingsResponse,
   MetricsResponse,
+  MethodologyIdentityResponse,
   PortfolioActivityResponse,
   PortfolioChangesResponse,
   PortfolioCompositionResponse,
@@ -526,6 +528,7 @@ export default function App() {
   const [correlationProfile, setCorrelationProfile] = useState<CorrelationResponse | null>(null);
   const [summary, setSummary] = useState<PortfolioSummaryResponse | null>(null);
   const [freshness, setFreshness] = useState<FreshnessResponse | null>(null);
+  const [methodologyIdentity, setMethodologyIdentity] = useState<MethodologyIdentityResponse | null>(null);
 
   const includeSymbols = useMemo(() => asInputSymbols(includeSymbolsRaw), [includeSymbolsRaw]);
   const excludeSymbols = useMemo(() => asInputSymbols(excludeSymbolsRaw), [excludeSymbolsRaw]);
@@ -543,10 +546,11 @@ export default function App() {
     async function loadBounds(): Promise<void> {
       try {
         setBoundsLoading(true);
-        const [bounds, summaryResponse, freshnessResponse] = await Promise.all([
+        const [bounds, summaryResponse, freshnessResponse, methodologyResponse] = await Promise.all([
           fetchPortfolioBounds(account),
           fetchPortfolioSummary(account),
           fetchPortfolioFreshness(account),
+          fetchMethodologyIdentity(),
         ]);
         if (canceled) return;
         const nextWindow = buildDefaultWindow(bounds.start);
@@ -554,6 +558,7 @@ export default function App() {
         setEnd(nextWindow.end);
         setSummary(summaryResponse);
         setFreshness(freshnessResponse);
+        setMethodologyIdentity(methodologyResponse);
       } catch (err) {
         if (!canceled) {
           setDashboardError(err instanceof Error ? err.message : "Unable to load account bounds");
@@ -561,6 +566,7 @@ export default function App() {
           setEnd("");
           setSummary(null);
           setFreshness(null);
+          setMethodologyIdentity(null);
         }
       } finally {
         if (!canceled) {
@@ -578,6 +584,7 @@ export default function App() {
     setEnd("");
     setSummary(null);
     setFreshness(null);
+    setMethodologyIdentity(null);
     setSeries(null);
     setBenchmarkSeries(null);
     setMetrics(null);
@@ -1225,6 +1232,21 @@ export default function App() {
                   <strong>{signedPct(dashboardFxImpact)}</strong>
                   <small>{signedNum(currencyImpact?.total_fx_pnl_base ?? 0)} EUR on selected period</small>
                 </div>
+            </section>
+            ) : null}
+
+            {methodologyIdentity ? (
+            <section className={`methodology-banner methodology-${methodologyIdentity.status}`}>
+              <div>
+                <span className="panel-kicker">Methodology</span>
+                <strong>{methodologyIdentity.methodology_version}</strong>
+              </div>
+              <span>Vintage: {methodologyIdentity.data_vintage}</span>
+              <span>Commit: {methodologyIdentity.commit.slice(0, 12)}</span>
+              <span>Status: {methodologyIdentity.status}</span>
+              {methodologyIdentity.warnings.length > 0 ? (
+                <small>{methodologyIdentity.warnings.join(" · ")}</small>
+              ) : null}
             </section>
             ) : null}
 

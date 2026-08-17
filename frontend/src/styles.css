@@ -1938,6 +1938,28 @@ select:focus,
   }
 }
 /* Per-source data freshness contract. */
+.methodology-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin: 0 0 1rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border-color, #d8dee9);
+  border-left: 4px solid #3a7d5d;
+  border-radius: 0.75rem;
+}
+
+.methodology-provisional,
+.methodology-superseded {
+  border-left-color: #c47b18;
+  background: color-mix(in srgb, #c47b18 8%, transparent);
+}
+
+.methodology-banner > small {
+  flex-basis: 100%;
+}
+
 .freshness-banner {
   display: grid;
   grid-template-columns: auto 1fr;

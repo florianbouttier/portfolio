@@ -16,6 +16,7 @@ class Settings(BaseModel):
     positions_parquet: Path = parquet_dir / "positions_history.parquet"
     positions_current_parquet: Path = parquet_dir / "positions_current.parquet"
     positions_daily_diffs_parquet: Path = parquet_dir / "positions_daily_diffs.parquet"
+    methodology_identity_path: Path = root_dir / "methodology_identity.json"
 
 
 settings = Settings()

@@ -1,0 +1,11 @@
+{
+  "commit": "1ed8e66b9a8080536b20920b712ab17eceed6f13",
+  "data_vintage": "portfolio-runtime-sources-v1",
+  "methodology_version": "v2-causal-implementation",
+  "status": "provisional",
+  "warnings": [
+    "The causal v2 replay has not yet been produced, reconciled, or promoted.",
+    "Portfolio source dates remain independent and must be read from /portfolio/freshness.",
+    "Embedded historical reports retain their own manifests and may describe superseded baselines."
+  ]
+}

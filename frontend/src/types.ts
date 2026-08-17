@@ -38,6 +38,14 @@ export interface FreshnessResponse {
   warnings: string[];
 }
 
+export interface MethodologyIdentityResponse {
+  methodology_version: string;
+  data_vintage: string;
+  commit: string;
+  status: "provisional" | "final" | "superseded";
+  warnings: string[];
+}
+
 export interface ValueBreakdownRow {
   currency: string;
   native_value: number;

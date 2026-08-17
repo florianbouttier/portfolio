@@ -98,6 +98,14 @@ class FallbackLineageResponse(BaseModel):
     events: list[FallbackEventRow]
 
 
+class MethodologyIdentityResponse(BaseModel):
+    methodology_version: str
+    data_vintage: str
+    commit: str
+    status: str
+    warnings: list[str]
+
+
 class ValueBreakdownRow(BaseModel):
     currency: str
     native_value: float
