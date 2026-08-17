@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import date
+import hashlib
+import json
 from pathlib import Path
 
 import polars as pl
@@ -935,6 +937,29 @@ def test_current_mark_is_never_backfilled_into_history(
     )
 
     assert prices.is_empty()
+
+
+def test_analytics_module_split_preserves_economic_hash(isolated_env: None) -> None:
+    engine = AnalyticsEngine()
+    series = engine.portfolio_series(
+        "CTO",
+        start=date(2024, 1, 1),
+        end=date(2024, 1, 6),
+    )
+    metrics = engine.metrics(
+        "CTO",
+        start=date(2024, 1, 1),
+        end=date(2024, 1, 6),
+    )
+    payload = {
+        "series": series.to_dicts(),
+        "metrics": metrics,
+    }
+    economic_hash = hashlib.sha256(
+        json.dumps(payload, default=str, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+    assert economic_hash == "56ee2d92045c3ce7c91607f8d36756fe0f0308dc63791e2d389df0a64b04435c"
 
 
 def test_engine_uses_demo_transactions_only_when_real_sources_are_empty(

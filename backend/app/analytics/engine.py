@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import json
 from math import prod, sqrt
-from statistics import NormalDist
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -16,6 +14,14 @@ except Exception:  # noqa: BLE001
     yf = None
 
 from app.core.config import settings
+from app.analytics.attribution import future_link_factors
+from app.analytics.cashflows import modified_dietz as _modified_dietz
+from app.analytics.ingestion import QueryWindow
+from app.analytics.performance import xirr as _xirr
+from app.analytics.positions import investable_symbol_expr as _investable_symbol_expr
+from app.analytics.pricing import date_range as _date_range
+from app.analytics.pricing import safe_float as _safe_float
+from app.analytics.risk import distribution_stats, histogram
 from app.services.account_symbols import market_symbol_candidates
 from app.services.live_valuation import _fx_rate as _live_fx_rate
 from app.services.portfolio_data import (
@@ -31,135 +37,6 @@ YAHOO_CHART_URL = (
     "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
     "?period1={period1}&period2={period2}&interval=1d&includeAdjustedClose=true&events=div%2Csplits"
 )
-
-STANDARD_NORMAL = NormalDist()
-
-
-@dataclass
-class QueryWindow:
-    start: date
-    end: date
-
-
-def _date_range(start: date, end: date) -> pl.DataFrame:
-    return pl.DataFrame({"date": pl.date_range(start, end, interval="1d", eager=True)})
-
-
-def _safe_float(value: float | None) -> float:
-    if value is None or np.isnan(value):
-        return 0.0
-    return float(value)
-
-
-def _investable_symbol_expr() -> pl.Expr:
-    # IBKR Flex emits FX conversion rows such as EUR.USD; those are funding legs, not investable holdings.
-    return (
-        (pl.col("symbol") != "")
-        & (~pl.col("symbol").str.contains(r"^[A-Z]{3}\.[A-Z]{3}$"))
-    )
-
-
-def _xirr(cashflows: list[tuple[date, float]]) -> float:
-    cleaned = [(dt, float(val)) for dt, val in cashflows if abs(val) > 1e-12]
-    if len(cleaned) < 2:
-        return 0.0
-
-    values = np.array([cf[1] for cf in cleaned], dtype=np.float64)
-    if not (np.any(values > 0) and np.any(values < 0)):
-        return 0.0
-
-    t0 = cleaned[0][0]
-    years = np.array([(cf[0] - t0).days / 365.25 for cf in cleaned], dtype=np.float64)
-
-    def npv(rate: float) -> float:
-        return float(np.sum(values / np.power(1.0 + rate, years)))
-
-    low_candidates = [-0.5, -0.9, -0.99, -0.999, -0.9999, -0.99999, -0.999999, -0.9999999]
-    high_candidates = [0.0, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0]
-
-    low = None
-    high = None
-    f_low = None
-    f_high = None
-
-    for candidate in low_candidates:
-        f_candidate = npv(candidate)
-        if np.isnan(f_candidate):
-            continue
-        low = candidate
-        f_low = f_candidate
-        break
-
-    if low is None or f_low is None:
-        return 0.0
-
-    for candidate in high_candidates:
-        f_candidate = npv(candidate)
-        if np.isnan(f_candidate):
-            continue
-        high = candidate
-        f_high = f_candidate
-        if f_low * f_high <= 0:
-            break
-
-    if high is None or f_high is None or f_low * f_high > 0:
-        prev_rate = low_candidates[-1]
-        prev_value = npv(prev_rate)
-        for candidate in reversed(low_candidates[:-1]):
-            f_candidate = npv(candidate)
-            if np.isnan(f_candidate):
-                continue
-            if f_candidate * prev_value <= 0:
-                low = candidate
-                high = prev_rate
-                f_low = f_candidate
-                f_high = prev_value
-                break
-            prev_rate = candidate
-            prev_value = f_candidate
-        else:
-            return 0.0
-
-    for _ in range(200):
-        mid = (low + high) / 2.0
-        f_mid = npv(mid)
-        if abs(f_mid) < 1e-10:
-            return mid
-        if f_low * f_mid < 0:
-            high = mid
-            f_high = f_mid
-        else:
-            low = mid
-            f_low = f_mid
-    return (low + high) / 2.0
-
-
-def _modified_dietz(
-    start_date: date,
-    end_date: date,
-    initial_value: float,
-    final_value: float,
-    external_flows: list[tuple[date, float]],
-    internal_flows: list[tuple[date, float]],
-) -> float:
-    total_days = max((end_date - start_date).days, 1)
-    weighted_capital = initial_value
-    net_external = 0.0
-    net_internal = 0.0
-
-    for flow_date, amount in external_flows:
-        weight = max((end_date - flow_date).days, 0) / total_days
-        weighted_capital += amount * weight
-        net_external += amount
-
-    for _, amount in internal_flows:
-        net_internal += amount
-
-    if abs(weighted_capital) < 1e-12:
-        return 0.0
-
-    return (final_value - initial_value - net_external + net_internal) / weighted_capital
-
 
 class AnalyticsEngine:
     def __init__(self) -> None:
@@ -1155,12 +1032,7 @@ class AnalyticsEngine:
         return pl.concat([panel, cash_panel], how="vertical_relaxed").sort(["symbol", "date"])
 
     def _future_link_factors(self, daily_returns: list[float]) -> list[float]:
-        factors = [1.0] * len(daily_returns)
-        future_growth = 1.0
-        for index in range(len(daily_returns) - 1, -1, -1):
-            factors[index] = future_growth
-            future_growth *= 1.0 + float(daily_returns[index])
-        return factors
+        return future_link_factors(daily_returns)
 
     def _window_linked_attribution(self, panel: pl.DataFrame) -> dict[str, object]:
         if panel.is_empty():
@@ -1798,61 +1670,7 @@ class AnalyticsEngine:
         returns: list[float],
         confidence_levels: list[float],
     ) -> dict[str, object]:
-        clean = [float(value) for value in returns if np.isfinite(value)]
-        if not clean:
-            return {
-                "name": name,
-                "sample_size": 0,
-                "mean_return": 0.0,
-                "std_dev": 0.0,
-                "min_return": 0.0,
-                "max_return": 0.0,
-                "skewness": 0.0,
-                "tail": [],
-            }
-
-        values = np.array(clean, dtype=np.float64)
-        mean = float(np.mean(values))
-        std_dev = float(np.std(values, ddof=1)) if len(clean) > 1 else 0.0
-        centered = values - mean
-        skewness = (
-            float(np.mean(np.power(centered / std_dev, 3)))
-            if std_dev > 1e-12 and len(clean) > 2
-            else 0.0
-        )
-        losses = -values
-
-        tail_rows: list[dict[str, float]] = []
-        for confidence in confidence_levels:
-            clamped = min(max(float(confidence), 0.500001), 0.999999)
-            z_score = STANDARD_NORMAL.inv_cdf(clamped)
-            pdf = STANDARD_NORMAL.pdf(z_score)
-            normal_var = -mean + std_dev * z_score
-            normal_tvar = -mean + std_dev * pdf / (1.0 - clamped) if std_dev > 0 else -mean
-            historical_var = float(np.quantile(losses, clamped))
-            tail_losses = losses[losses >= historical_var]
-            historical_tvar = float(np.mean(tail_losses)) if tail_losses.size > 0 else historical_var
-            tail_rows.append(
-                {
-                    "confidence": clamped,
-                    "z_score": z_score,
-                    "normal_var": normal_var,
-                    "normal_tvar": normal_tvar,
-                    "historical_var": historical_var,
-                    "historical_tvar": historical_tvar,
-                }
-            )
-
-        return {
-            "name": name,
-            "sample_size": len(clean),
-            "mean_return": mean,
-            "std_dev": std_dev,
-            "min_return": float(np.min(values)),
-            "max_return": float(np.max(values)),
-            "skewness": skewness,
-            "tail": tail_rows,
-        }
+        return distribution_stats(name, returns, confidence_levels)
 
     def _risk_histogram(
         self,
@@ -1860,34 +1678,7 @@ class AnalyticsEngine:
         benchmark_returns: list[float],
         bins: int,
     ) -> list[dict[str, float | int]]:
-        portfolio = np.array([value for value in portfolio_returns if np.isfinite(value)], dtype=np.float64)
-        benchmark = np.array([value for value in benchmark_returns if np.isfinite(value)], dtype=np.float64)
-        combined = np.concatenate([portfolio, benchmark])
-        if combined.size == 0:
-            return []
-
-        bin_count = min(max(int(bins), 8), 60)
-        low = float(np.min(combined))
-        high = float(np.max(combined))
-        if abs(high - low) < 1e-12:
-            span = max(abs(low) * 0.5, 0.005)
-            low -= span
-            high += span
-
-        edges = np.linspace(low, high, bin_count + 1)
-        portfolio_counts, _ = np.histogram(portfolio, bins=edges)
-        benchmark_counts, _ = np.histogram(benchmark, bins=edges)
-
-        return [
-            {
-                "bin_low": float(edges[index]),
-                "bin_high": float(edges[index + 1]),
-                "bin_mid": float((edges[index] + edges[index + 1]) / 2.0),
-                "portfolio_count": int(portfolio_counts[index]),
-                "benchmark_count": int(benchmark_counts[index]),
-            }
-            for index in range(bin_count)
-        ]
+        return histogram(portfolio_returns, benchmark_returns, bins)
 
     def risk_profile(
         self,
