@@ -13,7 +13,16 @@ import polars as pl
 
 from app.core.config import settings
 from app.services.ingest import normalize_transactions
-from app.services.portfolio_data import build_current_positions_frame, build_position_daily_diffs_frame, read_positions_history
+from app.services.portfolio_data import (
+    build_current_positions_frame,
+    build_position_daily_diffs_frame,
+    read_positions_history,
+    read_transaction_ledger,
+)
+from app.services.position_reconciliation import (
+    PositionReconciliationError,
+    reconcile_ledger_to_position_snapshots,
+)
 from app.services.storage import upsert_parquet
 
 SEND_REQUEST_URL = "https://gdcdyn.interactivebrokers.com/Universal/servlet/FlexStatementService.SendRequest"
@@ -389,6 +398,18 @@ def persist_ibkr_sync(
             subset=["date", "account_id", "symbol"],
         )
         history = read_positions_history()
+        reconciliation_path = settings.ibkr_dir / "position_reconciliation_latest.parquet"
+        try:
+            reconciliation = reconcile_ledger_to_position_snapshots(
+                read_transaction_ledger(),
+                history,
+            )
+        except PositionReconciliationError as error:
+            reconciliation_path.parent.mkdir(parents=True, exist_ok=True)
+            error.report.write_parquet(reconciliation_path)
+            raise
+        reconciliation_path.parent.mkdir(parents=True, exist_ok=True)
+        reconciliation.write_parquet(reconciliation_path)
         current = build_current_positions_frame(history)
         diffs = build_position_daily_diffs_frame(history)
 

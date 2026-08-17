@@ -42,6 +42,10 @@ MULTI_DAY_FLEX_XML = """
 <FlexQueryResponse>
   <FlexStatements>
     <FlexStatement>
+      <Trades>
+        <Trade accountId="U123" symbol="AAPL" tradeDate="2026-03-04" buySell="BUY" quantity="2" tradePrice="205" currency="USD" ibCommission="0" netCash="-410" />
+        <Trade accountId="U123" symbol="MSFT" tradeDate="2026-03-04" buySell="BUY" quantity="5" tradePrice="400" currency="USD" ibCommission="0" netCash="-2000" />
+      </Trades>
       <OpenPositions>
         <OpenPosition accountId="U123" reportDate="2026-03-03" symbol="AAPL" position="10" markPrice="200" positionValue="2000" currency="USD" />
         <OpenPosition accountId="U123" reportDate="2026-03-04" symbol="AAPL" position="12" markPrice="205" positionValue="2460" currency="USD" />

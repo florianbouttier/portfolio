@@ -122,6 +122,8 @@ def normalize_transactions(raw: pl.DataFrame) -> pl.DataFrame:
             .then(-pl.col("quantity"))
             .when(pl.col("action") == "SPLIT")
             .then(pl.col("quantity"))
+            .when(pl.col("action") == "TRANSFER")
+            .then(pl.col("quantity"))
             .otherwise(0.0)
             .alias("quantity_delta"),
             pl.col("action").is_in(["DEPOSIT", "WITHDRAWAL", "TRANSFER"]).alias("is_external_flow"),
