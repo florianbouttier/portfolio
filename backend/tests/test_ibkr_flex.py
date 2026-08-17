@@ -6,7 +6,13 @@ import polars as pl
 import pytest
 
 from app.core.config import settings
-from app.services.ibkr_flex import parse_flex_positions, parse_flex_transactions, persist_ibkr_sync
+from app.services.ibkr_flex import (
+    UnknownCashTransactionError,
+    parse_flex_positions,
+    parse_flex_transactions,
+    persist_ibkr_sync,
+)
+from app.services.ingest import normalize_transactions
 from app.services.portfolio_data import read_latest_position_diffs
 
 
@@ -58,6 +64,32 @@ def test_parse_flex_transactions_actions() -> None:
     actions = sorted(df.get_column("action").to_list())
     assert actions == ["BUY", "DEPOSIT", "DIVIDEND", "SELL", "TAX"]
     assert set(df.get_column("account").to_list()) == {"CTO"}
+
+
+def test_interest_cash_is_not_external_flow() -> None:
+    xml = """
+    <FlexQueryResponse><FlexStatements><FlexStatement><CashTransactions>
+      <CashTransaction accountId="U123" reportDate="2026-01-02" amount="10.00" currency="EUR" description="Broker interest paid" />
+      <CashTransaction accountId="U123" reportDate="2026-02-02" amount="11.45" currency="EUR" description="Credit interest" />
+      <CashTransaction accountId="U123" reportDate="2026-03-02" amount="20.00" currency="EUR" description="USD credit int" />
+    </CashTransactions></FlexStatement></FlexStatements></FlexQueryResponse>
+    """
+    normalized = normalize_transactions(parse_flex_transactions(xml))
+
+    assert normalized["action"].to_list() == ["INTEREST"] * 3
+    assert normalized["amount"].sum() == pytest.approx(41.45)
+    assert normalized["external_flow"].sum() == 0.0
+    assert normalized["internal_flow"].sum() == pytest.approx(41.45)
+
+
+def test_unknown_cash_description_fails_closed() -> None:
+    xml = """
+    <FlexQueryResponse><FlexStatements><FlexStatement><CashTransactions>
+      <CashTransaction accountId="U123" reportDate="2026-01-02" amount="15" currency="EUR" description="Mystery adjustment" />
+    </CashTransactions></FlexStatement></FlexStatements></FlexQueryResponse>
+    """
+    with pytest.raises(UnknownCashTransactionError, match="Mystery adjustment"):
+        parse_flex_transactions(xml)
 
 
 def test_parse_flex_positions() -> None:

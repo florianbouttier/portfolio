@@ -21,6 +21,8 @@ class Action(str, Enum):
     WITHDRAWAL = "WITHDRAWAL"
     FEE = "FEE"
     TAX = "TAX"
+    INTEREST = "INTEREST"
+    TRANSFER = "TRANSFER"
     SPLIT = "SPLIT"
 
 

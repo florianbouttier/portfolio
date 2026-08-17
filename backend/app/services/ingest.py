@@ -36,6 +36,8 @@ ACTION_SET = {
     "WITHDRAWAL",
     "FEE",
     "TAX",
+    "INTEREST",
+    "TRANSFER",
     "SPLIT",
 }
 
@@ -122,14 +124,16 @@ def normalize_transactions(raw: pl.DataFrame) -> pl.DataFrame:
             .then(pl.col("quantity"))
             .otherwise(0.0)
             .alias("quantity_delta"),
-            pl.col("action").is_in(["DEPOSIT", "WITHDRAWAL"]).alias("is_external_flow"),
+            pl.col("action").is_in(["DEPOSIT", "WITHDRAWAL", "TRANSFER"]).alias("is_external_flow"),
             pl.when(pl.col("action") == "DEPOSIT")
             .then(pl.col("amount"))
             .when(pl.col("action") == "WITHDRAWAL")
             .then(pl.col("amount"))
+            .when(pl.col("action") == "TRANSFER")
+            .then(pl.col("amount"))
             .otherwise(0.0)
             .alias("external_flow"),
-            pl.when(pl.col("action").is_in(["DIVIDEND", "FEE", "TAX"]))
+            pl.when(pl.col("action").is_in(["DIVIDEND", "FEE", "TAX", "INTEREST"]))
             .then(pl.col("amount"))
             .otherwise(0.0)
             .alias("internal_flow"),

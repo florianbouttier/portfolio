@@ -148,19 +148,29 @@ def _iter_statement_elements(root: ET.Element, tag_names: set[str]) -> Iterable[
             yield elem
 
 
+class UnknownCashTransactionError(ValueError):
+    """Raised when an IBKR cash description has no approved classification."""
+
+
 def _action_from_cash(description: str, amount: float) -> str:
     text = description.lower()
     if any(k in text for k in ["deposit", "wire", "bank transfer", "funding", "cash receipt"]):
         return "DEPOSIT" if amount >= 0 else "WITHDRAWAL"
     if any(k in text for k in ["withdraw", "debit card", "cash withdrawal", "cash disbursement"]):
         return "WITHDRAWAL" if amount <= 0 else "DEPOSIT"
-    if any(k in text for k in ["dividend", "distribution"]):
-        return "DIVIDEND"
     if any(k in text for k in ["withholding", "tax"]):
         return "TAX"
     if any(k in text for k in ["commission", "fee", "interest charge"]):
         return "FEE"
-    return "DEPOSIT" if amount >= 0 else "WITHDRAWAL"
+    if any(k in text for k in ["dividend", "distribution"]):
+        return "DIVIDEND"
+    if any(k in text for k in ["interest", "credit int", "broker interest"]):
+        return "INTEREST"
+    if any(k in text for k in ["internal transfer", "journal transfer"]):
+        return "TRANSFER"
+    raise UnknownCashTransactionError(
+        f"Unclassified IBKR cash transaction: {description!r}"
+    )
 
 
 def parse_flex_transactions(
