@@ -450,30 +450,96 @@ function DocumentationView() {
 }
 
 function AlphaResearchView() {
+  const reports = {
+    methodology: {
+      title: "Étude causale v2 auditée",
+      description:
+        "KPI complets, positions à chaque mois, journal économique, qualité du modèle, fins de cotation et rapprochement v1/v2.",
+      href: "/research/methodology_v2_study.html",
+    },
+    attribution: {
+      title: "Attribution du backtest Legacy",
+      description:
+        "Contribution de chaque ticker et de chaque mois, avec audit de l'impact du preprocessing.",
+      href: "/research/legacy-attribution/index.html",
+    },
+    center: {
+      title: "Centre de recherche central",
+      description:
+        "Legacy EMA, boosting, SHAP, risque, production et historique du backtest.",
+      href: "/research/alpharank_research_center.html",
+    },
+    comparison: {
+      title: "Comparaison Legacy, Boosting et SPY",
+      description:
+        "Top 5, 10, 15 et 20, univers SEC comparable, performances annuelles et tests de robustesse.",
+      href: "/research/strategy_comparison.html",
+    },
+  } as const;
+  const [report, setReport] = useState<keyof typeof reports>("methodology");
+  const activeReport = reports[report];
+
   return (
     <section className="research-view">
       <div className="research-toolbar">
         <div>
           <span className="panel-kicker">AlphaRank research</span>
-          <h2>Legacy EMA, boosting, SHAP, risque et production</h2>
-          <p>
-            Centre complet avec ses huit sous-onglets, les 172 mois de backtest
-            et les 185 variables explicatives.
-          </p>
+          <h2>{activeReport.title}</h2>
+          <p>{activeReport.description}</p>
         </div>
-        <a
-          className="button research-open-link"
-          href="/research/alpharank_research_center.html"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Ouvrir en plein écran
-        </a>
+        <div className="research-actions">
+          <div className="research-switcher" role="tablist" aria-label="Rapport AlphaRank">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={report === "methodology"}
+              className={report === "methodology" ? "is-active" : ""}
+              onClick={() => setReport("methodology")}
+            >
+              Étude causale v2
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={report === "attribution"}
+              className={report === "attribution" ? "is-active" : ""}
+              onClick={() => setReport("attribution")}
+            >
+              Attribution Legacy
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={report === "center"}
+              className={report === "center" ? "is-active" : ""}
+              onClick={() => setReport("center")}
+            >
+              Centre central
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={report === "comparison"}
+              className={report === "comparison" ? "is-active" : ""}
+              onClick={() => setReport("comparison")}
+            >
+              Comparaison stratégies
+            </button>
+          </div>
+          <a
+            className="button research-open-link"
+            href={activeReport.href}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Ouvrir en plein écran
+          </a>
+        </div>
       </div>
       <iframe
         className="research-frame"
-        src="/research/alpharank_research_center.html"
-        title="Centre de recherche AlphaRank"
+        src={activeReport.href}
+        title={activeReport.title}
       />
     </section>
   );
