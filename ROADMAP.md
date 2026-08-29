@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated: 2026-08-29
+Updated: 2026-08-30
 
 ## AlphaRank documentation
 
@@ -9,6 +9,9 @@ Updated: 2026-08-29
   correctement les tableaux GitHub Markdown.
 - [x] `SITE-003` — publier le rapport de backtest complet AlphaRank sans recalcul
   frontend, l'ouvrir par défaut dans Alpha research et synchroniser son manifeste.
+- [x] `SITE-004` — republier le rapport comparatif AlphaRank avec les onze
+  stratégies en colonnes, le multiselect des courbes et les model cards
+  cumulées/annuelles bornées par la fenêtre active.
 
 ## Near term
 

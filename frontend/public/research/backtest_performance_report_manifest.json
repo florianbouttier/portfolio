@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "generated_at_utc": "2026-08-29T14:58:04.612201Z",
+  "generated_at_utc": "2026-08-29T23:48:29.639493Z",
   "report": {
-    "path": "/Users/florianbouttier/alpharank/outputs/performance_reports/sats_echo_20260829/backtest_performance_report.html",
-    "sha256": "2e66021c549136299a08bc046fab5c808088b8ec1d6ea96796432d45414c80b3",
-    "size_bytes": 989729
+    "path": "/Users/florianbouttier/alpharank/outputs/performance_reports/sats_echo_20260830/backtest_performance_report.html",
+    "sha256": "6f4dd8961d7e89531dbc952aa58946feb1091c2ef7fa5cda9e142a1b19354d90",
+    "size_bytes": 1001003
   },
   "calendar": {
     "months": 180,
