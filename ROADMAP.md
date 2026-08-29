@@ -1,6 +1,12 @@
 # Roadmap
 
-Updated: 2026-03-10
+Updated: 2026-08-29
+
+## AlphaRank documentation
+
+- [x] `SITE-002` — afficher le guide méthodologique canonique synchronisé depuis
+  AlphaRank, conserver la méthodologie Portfolio dans un onglet séparé et rendre
+  correctement les tableaux GitHub Markdown.
 
 ## Near term
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import rehypeKatex from "rehype-katex";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
 import {
@@ -42,6 +43,7 @@ import type {
   ValueBreakdownRow,
 } from "./types";
 import { CompositionChangeBarChart, MultiLineChart, ReturnHistogramChart, WaterfallChart } from "./components/charts";
+import alpharankRepositoryGuideMarkdown from "./docs/alpharank-repository-guide.md?raw";
 import performanceMethodologyMarkdown from "./docs/performance-methodology.md?raw";
 import { themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
@@ -433,16 +435,51 @@ function MatrixView(props: {
 }
 
 function DocumentationView() {
+  const documents = {
+    alpharank: {
+      label: "Guide AlphaRank",
+      title: "Architecture, données et méthodes AlphaRank",
+      description:
+        "Le parcours complet d'une donnée jusqu'au portefeuille, les deux algorithmes, les contrôles anti-fuite et l'organisation du dépôt.",
+      content: alpharankRepositoryGuideMarkdown,
+    },
+    portfolio: {
+      label: "Méthodologie Portfolio",
+      title: "Calcul des performances et décomposition locale / FX",
+      description:
+        "Les formules utilisées par le dashboard pour les achats, ventes, dividendes, frais, réinvestissements et effets de change.",
+      content: performanceMethodologyMarkdown,
+    },
+  } as const;
+  const [document, setDocument] = useState<keyof typeof documents>("alpharank");
+  const activeDocument = documents[document];
+
   return (
     <section className="docs-view">
       <div className="docs-header">
-        <span className="panel-kicker">Documentation</span>
-        <h2>Calcul des performances, decomposition locale/FX et cas de trades</h2>
-        <p>Cette page explique exactement ce que mesurent les widgets du dashboard et comment les achats, ventes, dividendes, frais et reinvestissements sont traites.</p>
+        <div className="docs-header-top">
+          <span className="panel-kicker">Documentation</span>
+          <div className="docs-switcher" role="tablist" aria-label="Documentation">
+            {Object.entries(documents).map(([key, item]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={document === key}
+                className={document === key ? "is-active" : ""}
+                onClick={() => setDocument(key as keyof typeof documents)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <h2>{activeDocument.title}</h2>
+        <p>{activeDocument.description}</p>
       </div>
       <article className="docs-markdown">
-        <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-          {performanceMethodologyMarkdown}
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>
+          {activeDocument.content}
         </ReactMarkdown>
       </article>
     </section>
