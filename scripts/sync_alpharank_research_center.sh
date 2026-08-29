@@ -24,6 +24,16 @@ SOURCE_METHODOLOGY_REPORT="$SOURCE_METHODOLOGY_DIR/methodology_v2_study.html"
 SOURCE_METHODOLOGY_MANIFEST="$SOURCE_METHODOLOGY_DIR/methodology_v2_study_manifest.json"
 SOURCE_METHODOLOGY_DOWNLOADS="$SOURCE_METHODOLOGY_DIR/downloads"
 SOURCE_REPOSITORY_GUIDE="${ALPHARANK_REPOSITORY_GUIDE_SOURCE:-"$ALPHARANK_REPO/docs/site_repository_guide.md"}"
+SOURCE_PERFORMANCE_REPORT="${ALPHARANK_PERFORMANCE_REPORT_SOURCE:-}"
+if [[ -z "$SOURCE_PERFORMANCE_REPORT" && -d "$ALPHARANK_REPO/outputs/performance_reports" ]]; then
+  SOURCE_PERFORMANCE_REPORT="$(
+    find "$ALPHARANK_REPO/outputs/performance_reports" -mindepth 2 -maxdepth 2 \
+      -type f -name 'backtest_performance_report.html' \
+      | sort \
+      | tail -n 1
+  )"
+fi
+SOURCE_PERFORMANCE_MANIFEST="${ALPHARANK_PERFORMANCE_MANIFEST_SOURCE:-"$(dirname "$SOURCE_PERFORMANCE_REPORT")/backtest_performance_report_manifest.json"}"
 TARGET_DIR="$ROOT_DIR/frontend/public/research"
 TARGET_REPOSITORY_GUIDE="$ROOT_DIR/frontend/src/docs/alpharank-repository-guide.md"
 ATTRIBUTION_RUN="${ALPHARANK_ATTRIBUTION_RUN:-}"
@@ -73,6 +83,10 @@ if [[ ! -f "$SOURCE_REPOSITORY_GUIDE" ]]; then
   echo "Missing AlphaRank repository guide: $SOURCE_REPOSITORY_GUIDE" >&2
   exit 1
 fi
+if [[ ! -f "$SOURCE_PERFORMANCE_REPORT" || ! -f "$SOURCE_PERFORMANCE_MANIFEST" ]]; then
+  echo "Missing AlphaRank performance report or manifest under outputs/performance_reports" >&2
+  exit 1
+fi
 
 mkdir -p "$TARGET_DIR"
 cp "$SOURCE_REPORT" "$TARGET_DIR/alpharank_research_center.html"
@@ -80,6 +94,8 @@ cp "$SOURCE_COMPARISON_REPORT" "$TARGET_DIR/strategy_comparison.html"
 cp "$SOURCE_COMPARISON_MANIFEST" "$TARGET_DIR/strategy_comparison_manifest.json"
 cp "$SOURCE_METHODOLOGY_REPORT" "$TARGET_DIR/methodology_v2_study.html"
 cp "$SOURCE_METHODOLOGY_MANIFEST" "$TARGET_DIR/methodology_v2_study_manifest.json"
+cp "$SOURCE_PERFORMANCE_REPORT" "$TARGET_DIR/backtest_performance_report.html"
+cp "$SOURCE_PERFORMANCE_MANIFEST" "$TARGET_DIR/backtest_performance_report_manifest.json"
 mkdir -p "$TARGET_DIR/downloads"
 cp "$SOURCE_METHODOLOGY_DOWNLOADS"/*.csv "$TARGET_DIR/downloads/"
 cp "$SOURCE_REPOSITORY_GUIDE" "$TARGET_REPOSITORY_GUIDE"
@@ -107,5 +123,6 @@ cp "${ATTRIBUTION_FILES[@]/#/$ATTRIBUTION_SOURCE_DIR/}" "$ATTRIBUTION_TARGET_DIR
 
 echo "AlphaRank research center synchronized in frontend/public/research"
 echo "AlphaRank causal-v2 study synchronized from $SOURCE_METHODOLOGY_DIR"
+echo "AlphaRank performance report synchronized from $SOURCE_PERFORMANCE_REPORT"
 echo "Legacy attribution synchronized from $ATTRIBUTION_SOURCE_DIR"
 echo "AlphaRank repository guide synchronized in frontend/src/docs"

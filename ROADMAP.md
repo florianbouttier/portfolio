@@ -7,6 +7,8 @@ Updated: 2026-08-29
 - [x] `SITE-002` — afficher le guide méthodologique canonique synchronisé depuis
   AlphaRank, conserver la méthodologie Portfolio dans un onglet séparé et rendre
   correctement les tableaux GitHub Markdown.
+- [x] `SITE-003` — publier le rapport de backtest complet AlphaRank sans recalcul
+  frontend, l'ouvrir par défaut dans Alpha research et synchroniser son manifeste.
 
 ## Near term
 

@@ -488,6 +488,12 @@ function DocumentationView() {
 
 function AlphaResearchView() {
   const reports = {
+    performance: {
+      title: "Rapport de backtest complet",
+      description:
+        "33 KPI filtrables dans le temps, toutes les stratégies, model cards par année de départ et chaque portefeuille historique.",
+      href: "/research/backtest_performance_report.html",
+    },
     methodology: {
       title: "Étude causale v2 auditée",
       description:
@@ -513,7 +519,7 @@ function AlphaResearchView() {
       href: "/research/strategy_comparison.html",
     },
   } as const;
-  const [report, setReport] = useState<keyof typeof reports>("methodology");
+  const [report, setReport] = useState<keyof typeof reports>("performance");
   const activeReport = reports[report];
 
   return (
@@ -526,6 +532,15 @@ function AlphaResearchView() {
         </div>
         <div className="research-actions">
           <div className="research-switcher" role="tablist" aria-label="Rapport AlphaRank">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={report === "performance"}
+              className={report === "performance" ? "is-active" : ""}
+              onClick={() => setReport("performance")}
+            >
+              Backtest complet
+            </button>
             <button
               type="button"
               role="tab"
