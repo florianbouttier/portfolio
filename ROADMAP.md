@@ -15,6 +15,8 @@ Updated: 2026-08-30
 - [x] `SITE-005` — republier le rapport AlphaRank corrigé : toutes les vues
   suivent les courbes affichées, le drawdown occupe une ligne complète et le
   laboratoire combine à poids égaux les stratégies choisies face au SPY.
+- [x] `SITE-006` — publier la matrice de corrélation des poches, la corrélation
+  mensuelle du portefeuille au SPY et sa richesse relative au benchmark.
 
 ## Near term
 
