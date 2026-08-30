@@ -12,6 +12,9 @@ Updated: 2026-08-30
 - [x] `SITE-004` — republier le rapport comparatif AlphaRank avec les onze
   stratégies en colonnes, le multiselect des courbes et les model cards
   cumulées/annuelles bornées par la fenêtre active.
+- [x] `SITE-005` — republier le rapport AlphaRank corrigé : toutes les vues
+  suivent les courbes affichées, le drawdown occupe une ligne complète et le
+  laboratoire combine à poids égaux les stratégies choisies face au SPY.
 
 ## Near term
 
