@@ -17,6 +17,9 @@ Updated: 2026-08-30
   laboratoire combine à poids égaux les stratégies choisies face au SPY.
 - [x] `SITE-006` — publier la matrice de corrélation des poches, la corrélation
   mensuelle du portefeuille au SPY et sa richesse relative au benchmark.
+- [x] `SITE-007` — republier le rapport AlphaRank en séparant juillet, dernier
+  mois de performance réalisé, du portefeuille d'août encore en vigueur au
+  28 août, pour Legacy et les huit variantes Boosting.
 
 ## Near term
 
