@@ -165,6 +165,10 @@ select {
   top: 24px;
   display: grid;
   gap: 14px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
 }
 
 .workspace-main {
@@ -203,11 +207,108 @@ select {
   letter-spacing: -0.05em;
 }
 
+.life-hub-brand p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  line-height: 1.45;
+}
+
+.sidebar-section-label {
+  display: inline-block;
+  padding: 0 2px 4px;
+  color: var(--color-text-secondary);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.life-area-nav {
+  display: grid;
+  gap: 6px;
+  padding: 2px 0 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.life-area-tab {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.life-area-tab:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-border);
+}
+
+.life-area-tab.is-active {
+  color: var(--color-text-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 22%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-panel));
+}
+
+.life-area-monogram {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  color: var(--color-text-secondary);
+  background: var(--color-panel);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.life-area-tab.is-active .life-area-monogram {
+  color: var(--color-panel);
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+
+.life-area-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.life-area-copy strong {
+  font-size: 0.9rem;
+}
+
+.life-area-copy small {
+  color: var(--color-text-secondary);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.68rem;
+}
+
 .sidebar-nav {
   display: grid;
   gap: 8px;
   padding: 16px 0;
   border-bottom: 1px solid var(--color-border);
+}
+
+.finance-nav {
+  padding-top: 2px;
+}
+
+.finance-nav .sidebar-section-label {
+  padding-bottom: 4px;
 }
 
 .sidebar-tab {
@@ -254,6 +355,10 @@ select {
 .sidebar-card small {
   color: var(--color-text-secondary);
   line-height: 1.45;
+}
+
+.life-area-context {
+  padding-top: 2px;
 }
 
 .page-header {
@@ -813,6 +918,61 @@ select:focus,
   margin: 6px 0 0;
   font-size: 1.35rem;
   letter-spacing: -0.04em;
+}
+
+.life-area-placeholder {
+  display: grid;
+  align-content: center;
+  min-height: 520px;
+  gap: 42px;
+}
+
+.life-area-placeholder-copy {
+  max-width: 720px;
+}
+
+.life-area-placeholder-copy h2 {
+  margin: 8px 0 12px;
+  max-width: 22ch;
+  font-size: clamp(1.8rem, 3.4vw, 3rem);
+  line-height: 1.02;
+  letter-spacing: -0.05em;
+}
+
+.life-area-placeholder-copy p {
+  margin: 0;
+  max-width: 64ch;
+  color: var(--color-text-secondary);
+  line-height: 1.65;
+}
+
+.life-area-readiness {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.life-area-readiness article {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 18px;
+  border-right: 1px solid var(--color-border);
+}
+
+.life-area-readiness article:last-child {
+  border-right: 0;
+}
+
+.life-area-readiness strong {
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+}
+
+.life-area-readiness small {
+  color: var(--color-text-secondary);
+  line-height: 1.5;
 }
 
 .docs-view {
@@ -2042,4 +2202,71 @@ select:focus,
 
 .freshness-banner > small {
   grid-column: 1 / -1;
+}
+
+@media (max-width: 1240px) {
+  .workspace-sidebar {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  .life-area-nav {
+    grid-template-columns: repeat(6, minmax(132px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 14px;
+  }
+
+  .life-area-nav .sidebar-section-label {
+    grid-column: 1 / -1;
+  }
+
+  .finance-nav {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .finance-nav .sidebar-section-label {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 860px) {
+  .life-area-nav {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .life-area-nav .sidebar-section-label {
+    flex: 0 0 auto;
+    align-self: center;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+  }
+
+  .life-area-tab {
+    flex: 0 0 148px;
+  }
+
+  .finance-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .life-area-placeholder {
+    min-height: 440px;
+    gap: 30px;
+  }
+
+  .life-area-readiness {
+    grid-template-columns: 1fr;
+  }
+
+  .life-area-readiness article {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .life-area-readiness article:last-child {
+    border-bottom: 0;
+  }
 }

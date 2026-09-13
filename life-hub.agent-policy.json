@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "policy_type": "development_contract_not_runtime_security",
+  "default_area": "finance",
+  "capability_codes": {
+    "LH-READ": {
+      "decision": "allow",
+      "scope": "Read repository documentation, source code, tests, and non-secret fixtures."
+    },
+    "LH-AREA-ADD": {
+      "decision": "allow",
+      "scope": "Add a new life area, its navigation entry, view components, documentation, and tests."
+    },
+    "LH-UI-EDIT": {
+      "decision": "allow",
+      "scope": "Edit the shared shell and design tokens while preserving existing Finance behavior."
+    },
+    "LH-API-ADD": {
+      "decision": "allow_with_validation",
+      "scope": "Add a scoped backend route or service with typed contracts and focused tests."
+    },
+    "LH-DOC-UPDATE": {
+      "decision": "allow",
+      "scope": "Update repository READMEs and the life hub guide to match implemented behavior."
+    },
+    "LH-TEST": {
+      "decision": "allow",
+      "scope": "Run documentation validation, backend tests, frontend builds, and local smoke checks."
+    },
+    "LH-SECRET-READ": {
+      "decision": "deny",
+      "scope": "Never read, print, copy, or commit values from .env or .env.prod."
+    },
+    "LH-REAL-DATA-MUTATE": {
+      "decision": "ask_owner",
+      "scope": "Ask before modifying or deleting real personal data, portfolio snapshots, imports, or archives."
+    },
+    "LH-EXTERNAL-WRITE": {
+      "decision": "ask_owner",
+      "scope": "Ask before sending messages, changing calendars, controlling devices, placing orders, or writing to third-party services."
+    },
+    "LH-PUBLISH": {
+      "decision": "ask_owner",
+      "scope": "Ask before changing production hosting, DNS, tunnel configuration, or publishing a new public endpoint."
+    }
+  },
+  "protected_globs": [
+    ".env",
+    ".env.*",
+    "data/parquet/**",
+    "data/ibkr/**"
+  ],
+  "required_checks": {
+    "frontend": "cd frontend && npm run build",
+    "backend": "make test",
+    "repository_structure": "python3 scripts/validate_documentation.py"
+  }
+}

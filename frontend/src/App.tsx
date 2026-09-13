@@ -45,6 +45,13 @@ import type {
 import { CompositionChangeBarChart, MultiLineChart, ReturnHistogramChart, WaterfallChart } from "./components/charts";
 import alpharankRepositoryGuideMarkdown from "./docs/alpharank-repository-guide.md?raw";
 import performanceMethodologyMarkdown from "./docs/performance-methodology.md?raw";
+import {
+  DEFAULT_LIFE_AREA_ID,
+  LIFE_AREAS,
+  getLifeArea,
+  type LifeAreaDefinition,
+  type LifeAreaId,
+} from "./lifeHub";
 import { themeColor } from "./theme";
 import { downloadCsv } from "./utils/csv";
 
@@ -597,7 +604,189 @@ function AlphaResearchView() {
   );
 }
 
+type LifeHubSidebarProps = {
+  account: Account;
+  activeAreaId: LifeAreaId;
+  financeView: AppView;
+  focusAccountNote: string;
+  onFinanceViewChange: (view: AppView) => void;
+  onLifeAreaChange: (areaId: LifeAreaId) => void;
+};
+
+function LifeHubSidebar(props: LifeHubSidebarProps) {
+  const {
+    account,
+    activeAreaId,
+    financeView,
+    focusAccountNote,
+    onFinanceViewChange,
+    onLifeAreaChange,
+  } = props;
+
+  return (
+    <aside className="workspace-sidebar">
+      <section className="sidebar-brand life-hub-brand">
+        <span className="sidebar-kicker">Florian Hub</span>
+        <h2>Centre de vie</h2>
+        <p>Un seul point d'entrée, des espaces séparés.</p>
+      </section>
+
+      <nav className="life-area-nav" aria-label="Espaces de vie">
+        <span className="sidebar-section-label">Espaces</span>
+        {LIFE_AREAS.map((area) => (
+          <button
+            key={area.id}
+            type="button"
+            className={`life-area-tab ${activeAreaId === area.id ? "is-active" : ""}`}
+            aria-current={activeAreaId === area.id ? "page" : undefined}
+            onClick={() => onLifeAreaChange(area.id)}
+          >
+            <span className="life-area-monogram" aria-hidden="true">{area.shortLabel}</span>
+            <span className="life-area-copy">
+              <strong>{area.label}</strong>
+              <small>{area.status === "active" ? "Ouvert" : "À construire"}</small>
+            </span>
+          </button>
+        ))}
+      </nav>
+
+      {activeAreaId === "finance" ? (
+        <>
+          <nav className="sidebar-nav finance-nav" aria-label="Vues Finance">
+            <span className="sidebar-section-label">Finance</span>
+            <button
+              type="button"
+              className={`sidebar-tab ${financeView === "dashboard" ? "is-active" : ""}`}
+              onClick={() => onFinanceViewChange("dashboard")}
+            >
+              Dashboard
+            </button>
+            <button
+              type="button"
+              className={`sidebar-tab ${financeView === "focus" ? "is-active" : ""}`}
+              onClick={() => onFinanceViewChange("focus")}
+            >
+              Today Focus
+            </button>
+            <button
+              type="button"
+              className={`sidebar-tab ${financeView === "risk" ? "is-active" : ""}`}
+              onClick={() => onFinanceViewChange("risk")}
+            >
+              Risk
+            </button>
+            <button
+              type="button"
+              className={`sidebar-tab ${financeView === "correlation" ? "is-active" : ""}`}
+              onClick={() => onFinanceViewChange("correlation")}
+            >
+              Correlation
+            </button>
+            <button
+              type="button"
+              className={`sidebar-tab ${financeView === "docs" ? "is-active" : ""}`}
+              onClick={() => onFinanceViewChange("docs")}
+            >
+              Documentation
+            </button>
+            <button
+              type="button"
+              className={`sidebar-tab ${financeView === "research" ? "is-active" : ""}`}
+              onClick={() => onFinanceViewChange("research")}
+            >
+              Alpha research
+            </button>
+          </nav>
+
+          <article className="sidebar-card">
+            <span className="metric-label">Focus account</span>
+            <strong>{account}</strong>
+            <small>{focusAccountNote}</small>
+          </article>
+        </>
+      ) : (
+        <article className="sidebar-card life-area-context">
+          <span className="metric-label">État de l'espace</span>
+          <strong>Base prête</strong>
+          <small>Les futures données resteront séparées de Finance.</small>
+        </article>
+      )}
+    </aside>
+  );
+}
+
+type LifeAreaPlaceholderProps = {
+  area: LifeAreaDefinition;
+  nextThemeLabel: string;
+  onToggleTheme: () => void;
+};
+
+function LifeAreaPlaceholder(props: LifeAreaPlaceholderProps) {
+  const { area, nextThemeLabel, onToggleTheme } = props;
+
+  return (
+    <>
+      <header className="page-header life-area-header">
+        <div className="page-header-copy">
+          <span className="page-kicker">{area.eyebrow}</span>
+          <h1>{area.label}</h1>
+          <p>{area.description}</p>
+        </div>
+        <div className="page-header-meta">
+          <button
+            type="button"
+            className="button theme-toggle"
+            aria-label={`Switch to ${nextThemeLabel.toLowerCase()}`}
+            onClick={onToggleTheme}
+          >
+            {nextThemeLabel}
+          </button>
+          <span className="panel-badge">À construire</span>
+        </div>
+      </header>
+
+      <section className="panel life-area-placeholder">
+        <div className="life-area-placeholder-copy">
+          <span className="panel-kicker">Espace préparé</span>
+          <h2>La place est prête, les données ne sont pas encore connectées.</h2>
+          <p>
+            Cet écran reste volontairement vide pour ne rien inventer. Un prochain agent peut construire
+            cet espace sans déplacer ni modifier les fonctions de Finance.
+          </p>
+        </div>
+        <div className="life-area-readiness" aria-label="État de préparation">
+          <article>
+            <span className="metric-label">Navigation</span>
+            <strong>Prête</strong>
+            <small>L'espace est enregistré dans le shell central.</small>
+          </article>
+          <article>
+            <span className="metric-label">Données</span>
+            <strong>Non connectées</strong>
+            <small>Aucune donnée personnelle fictive ou partagée avec Finance.</small>
+          </article>
+          <article>
+            <span className="metric-label">Mode d'emploi</span>
+            <strong>LIFE_HUB_AGENT_GUIDE.md</strong>
+            <small>Architecture, permissions et contrôles avant livraison.</small>
+          </article>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function AdditionalLifeArea(props: LifeAreaPlaceholderProps) {
+  const { area } = props;
+
+  switch (area.id) {
+    default:
+      return <LifeAreaPlaceholder {...props} />;
+  }
+}
+
 export default function App() {
+  const [activeAreaId, setActiveAreaId] = useState<LifeAreaId>(DEFAULT_LIFE_AREA_ID);
   const [view, setView] = useState<AppView>("dashboard");
   const [themeMode, setThemeMode] = useState<"light" | "dark">(() => {
     if (typeof window === "undefined") {
@@ -1209,8 +1398,9 @@ export default function App() {
         }
       : null,
   ].filter(Boolean) as Array<{ value: string; label: string; color: string; dash: "dot" | "dash"; y: number }>;
-  const pageTitle = "Portfolio monitoring";
-  const pageSubtitle = "Florian Bouttier";
+  const activeArea = getLifeArea(activeAreaId);
+  const pageTitle = "Finance";
+  const pageSubtitle = "Portfolio monitoring · Florian Bouttier";
   const focusAccountNote = benchmarkEnabled ? `Benchmark ${benchmarkSymbol}` : "Benchmark off";
   const pageKicker =
     view === "dashboard"
@@ -1244,67 +1434,44 @@ export default function App() {
     ? `Daily excess return statistics vs ${benchmarkSymbol}`
     : "Daily return statistics by selected stock";
 
+  if (activeAreaId !== "finance") {
+    return (
+      <div className="app-shell bg-background text-text-primary">
+        <main className="page">
+          <div className="workspace-layout">
+            <LifeHubSidebar
+              account={account}
+              activeAreaId={activeAreaId}
+              financeView={view}
+              focusAccountNote={focusAccountNote}
+              onFinanceViewChange={setView}
+              onLifeAreaChange={setActiveAreaId}
+            />
+            <div className="workspace-main">
+              <AdditionalLifeArea
+                area={activeArea}
+                nextThemeLabel={nextThemeLabel}
+                onToggleTheme={() => setThemeMode((current) => (current === "dark" ? "light" : "dark"))}
+              />
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell bg-background text-text-primary">
       <main className="page">
         <div className="workspace-layout">
-          <aside className="workspace-sidebar">
-            <section className="sidebar-brand">
-              <span className="sidebar-kicker">Portfolio monitoring</span>
-              <h2>{pageSubtitle}</h2>
-            </section>
-
-            <nav className="sidebar-nav" aria-label="Main views">
-              <button
-                type="button"
-                className={`sidebar-tab ${view === "dashboard" ? "is-active" : ""}`}
-                onClick={() => setView("dashboard")}
-              >
-                Dashboard
-              </button>
-              <button
-                type="button"
-                className={`sidebar-tab ${view === "focus" ? "is-active" : ""}`}
-                onClick={() => setView("focus")}
-              >
-                Today Focus
-              </button>
-              <button
-                type="button"
-                className={`sidebar-tab ${view === "risk" ? "is-active" : ""}`}
-                onClick={() => setView("risk")}
-              >
-                Risk
-              </button>
-              <button
-                type="button"
-                className={`sidebar-tab ${view === "correlation" ? "is-active" : ""}`}
-                onClick={() => setView("correlation")}
-              >
-                Correlation
-              </button>
-              <button
-                type="button"
-                className={`sidebar-tab ${view === "docs" ? "is-active" : ""}`}
-                onClick={() => setView("docs")}
-              >
-                Documentation
-              </button>
-              <button
-                type="button"
-                className={`sidebar-tab ${view === "research" ? "is-active" : ""}`}
-                onClick={() => setView("research")}
-              >
-                Alpha research
-              </button>
-            </nav>
-
-            <article className="sidebar-card">
-              <span className="metric-label">Focus account</span>
-              <strong>{account}</strong>
-              <small>{focusAccountNote}</small>
-            </article>
-          </aside>
+          <LifeHubSidebar
+            account={account}
+            activeAreaId={activeAreaId}
+            financeView={view}
+            focusAccountNote={focusAccountNote}
+            onFinanceViewChange={setView}
+            onLifeAreaChange={setActiveAreaId}
+          />
 
           <div className="workspace-main">
             <header className="page-header">
