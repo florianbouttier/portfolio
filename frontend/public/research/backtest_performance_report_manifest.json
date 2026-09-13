@@ -1,15 +1,15 @@
 {
   "schema_version": 4,
-  "generated_at_utc": "2026-08-30T15:46:30.591201Z",
+  "generated_at_utc": "2026-09-13T23:18:10.836740Z",
   "report": {
-    "path": "/Users/florianbouttier/alpharank/outputs/performance_reports/sats_echo_20260830_current_portfolio/backtest_performance_report.html",
-    "sha256": "51675425c854eb9f227c74756a049f380963d2656195de6d8e6027599425a871",
-    "size_bytes": 14584478
+    "path": "/Users/florianbouttier/alpharank/outputs/performance_reports/data_refresh_20260914_studio/backtest_performance_report.html",
+    "sha256": "46db35c3b6963c41c46fbcc35826415234224cc8a6f6e5224e414c73b8f15bba",
+    "size_bytes": 14606051
   },
   "calendar": {
-    "months": 180,
+    "months": 181,
     "start": "2011-08-01",
-    "end": "2026-07-01",
+    "end": "2026-08-01",
     "available_months": [
       "2011-08-01",
       "2011-09-01",
@@ -190,7 +190,8 @@
       "2026-04-01",
       "2026-05-01",
       "2026-06-01",
-      "2026-07-01"
+      "2026-07-01",
+      "2026-08-01"
     ],
     "available_start_months": [
       "2011-08-01",
@@ -226,7 +227,7 @@
       "2023-12-01",
       "2024-12-01",
       "2025-12-01",
-      "2026-07-01"
+      "2026-08-01"
     ]
   },
   "strategies": [
@@ -292,16 +293,16 @@
     "correlation_windows": 136
   },
   "current_portfolio": {
-    "as_of_date": "2026-08-28",
-    "decision_month": "2026-07-01",
-    "holding_month": "2026-08-01",
+    "as_of_date": "2026-09-04",
+    "decision_month": "2026-08-01",
+    "holding_month": "2026-09-01",
     "status": "in_force_return_pending",
-    "holding_rows": 130
+    "holding_rows": 128
   },
   "lineage": {
-    "composition_id": "bb1f90a907bbb25e34a32f632abce2f6e4982c1005daa80e778c0f335d968375",
-    "snapshot_dir": "/Users/florianbouttier/alpharank/outputs/sats_echo_replay_20260829/composed_history/alpharank_input_20260829_123853_bb1f90a907bb",
-    "replay_git_commit": "e21f90800c63b75e2ed8276d1bab8959e493bae3",
+    "composition_id": "35f0244f39cc8afffaf1af08886d7f3c1ab8a2fdf4ba5043782118eba7978421",
+    "snapshot_dir": "/Users/florianbouttier/alpharank/outputs/data_refresh_replay_20260908/composed_history_rollforward/alpharank_input_20260908_233538_35f0244f39cc",
+    "replay_git_commit": "424a3b475950163c17e5582ed0c47fc8e2add9c1",
     "common_replay_status": "research_common_strategy_replay",
     "common_replay_profile": {
       "name": "legacy_ema_latest_common_v2_approved_censoring",
@@ -311,48 +312,48 @@
     "source_files": [
       {
         "role": "common_manifest",
-        "path": "/Users/florianbouttier/alpharank/outputs/sats_echo_replay_20260829/common_replay_causal_trend/manifest.json",
-        "sha256": "36a17e417c49bc53ddaf1e060d22dc331aace6a58e058eb98cc589b0530a5155"
+        "path": "/Users/florianbouttier/alpharank/outputs/data_refresh_replay_20260908/replay_20260909_head424a3b4/candidate/common_end_august_causal_trend/manifest.json",
+        "sha256": "29adab6879f376ca47f72d33ca87000f16cc6d4bb908d537d30f64a4f576cf57"
       },
       {
         "role": "common_monthly",
-        "path": "/Users/florianbouttier/alpharank/outputs/sats_echo_replay_20260829/common_replay_causal_trend/comparison_common_monthly.parquet",
-        "sha256": "e521d159329e890091f01c46d33c5371b3058a5d483188dcaa4e328d12f76700"
+        "path": "/Users/florianbouttier/alpharank/outputs/data_refresh_replay_20260908/replay_20260909_head424a3b4/candidate/common_end_august_causal_trend/comparison_common_monthly.parquet",
+        "sha256": "7560783206e749c409ae4fa8e75e63c6f27f0661b2894e6cd72bea88632aeb08"
       },
       {
         "role": "common_holdings",
-        "path": "/Users/florianbouttier/alpharank/outputs/sats_echo_replay_20260829/common_replay_causal_trend/comparison_common_holdings.parquet",
-        "sha256": "422b87b4f052e2ed7e650f7554b65f6f817372c10d0d9195ca43c3723bea3fc2"
+        "path": "/Users/florianbouttier/alpharank/outputs/data_refresh_replay_20260908/replay_20260909_head424a3b4/candidate/common_end_august_causal_trend/comparison_common_holdings.parquet",
+        "sha256": "a9842e7c2040ba40604d970c1b97527ec582770455a65faef63e3fd0f474b552"
       },
       {
         "role": "boosting_live_holdings",
-        "path": "/Users/florianbouttier/alpharank/outputs/sats_echo_replay_20260829/common_replay_causal_trend/boosting_live_score_holdings.parquet",
-        "sha256": "4288dbc4f6b6bd88acf7cd5209182fc9b58cc8d34e8568e59e8476493251e892"
+        "path": "/Users/florianbouttier/alpharank/outputs/data_refresh_replay_20260908/replay_20260909_head424a3b4/candidate/common_end_august_causal_trend/boosting_live_score_holdings.parquet",
+        "sha256": "b5e60fc1368ad95ae59c80ee7cb6a62baa61c5338fa59aa6c3fe19e66ff31dae"
       },
       {
         "role": "legacy_monthly",
-        "path": "/Users/florianbouttier/alpharank/outputs/sats_echo_replay_20260829/legacy/2026-08-29/runs/20260829_143904/legacy_common_monthly.parquet",
-        "sha256": "936a609c9a04db6f4138ef7e7c0888efd9e03331e886b59fdd1821f36df342ba"
+        "path": "/Users/florianbouttier/alpharank/outputs/data_refresh_replay_20260908/replay_20260909_head424a3b4/candidate/legacy/2026-09-09/runs/20260909_020319/legacy_common_monthly.parquet",
+        "sha256": "9bcff90be64c42aa0e448107f29f2abe16464f1d4e465dd30845cbe9942251fd"
       },
       {
         "role": "legacy_holdings",
-        "path": "/Users/florianbouttier/alpharank/outputs/sats_echo_replay_20260829/legacy/2026-08-29/runs/20260829_143904/legacy_common_holdings.parquet",
-        "sha256": "4f566fba8b553b56088927effd65bcd4e9afefc110c07827238581b861c2f3e1"
+        "path": "/Users/florianbouttier/alpharank/outputs/data_refresh_replay_20260908/replay_20260909_head424a3b4/candidate/legacy/2026-09-09/runs/20260909_020319/legacy_common_holdings.parquet",
+        "sha256": "f3da0613b24f18d27368c21036ebf648847aa556da18d356a1b5fa3a1480c769"
       },
       {
         "role": "legacy_detailed_holdings",
-        "path": "/Users/florianbouttier/alpharank/outputs/sats_echo_replay_20260829/legacy/2026-08-29/runs/20260829_143904/legacy_detailed_returns_polars.parquet",
-        "sha256": "5aa65c9ddf2bd634b45121517e57e23afa172ba793c3f69ef7827f07ae0f1116"
+        "path": "/Users/florianbouttier/alpharank/outputs/data_refresh_replay_20260908/replay_20260909_head424a3b4/candidate/legacy/2026-09-09/runs/20260909_020319/legacy_detailed_returns_polars.parquet",
+        "sha256": "7217d65edbd6272e1e5e772e3b54d4ff3b33287b6569062851844cd4f3d5503a"
       },
       {
         "role": "portfolio_as_of_evidence",
-        "path": "/Users/florianbouttier/alpharank/data/open_source/official/runs/20260830_001504/price_return_extension_audit.parquet",
-        "sha256": "95a923085043c41eec9836bdc5c4652fc55df8af5c2631ade412872dc4ad970b"
+        "path": "/Users/florianbouttier/alpharank/outputs/data_refresh_replay_20260908/price_candidate_benchmark_ledger_bound/US_Finalprice.parquet",
+        "sha256": "dfe486e8fab4b1d5cf67316ce968668957afa20eadfdf0a3ee6486dfdb3301ff"
       },
       {
         "role": "snapshot_manifest",
-        "path": "/Users/florianbouttier/alpharank/outputs/sats_echo_replay_20260829/composed_history/alpharank_input_20260829_123853_bb1f90a907bb/snapshot_manifest.json",
-        "sha256": "1af2779bfd2f5156d83a4a9aad6eea2583bdaed746ee2754867c0963ed2158b9"
+        "path": "/Users/florianbouttier/alpharank/outputs/data_refresh_replay_20260908/composed_history_rollforward/alpharank_input_20260908_233538_35f0244f39cc/snapshot_manifest.json",
+        "sha256": "d743060f9a9cf1c1e77acc2d36610b339c1676bd999603820a518037323b3d3b"
       }
     ]
   },
