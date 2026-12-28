@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import rehypeKatex from "rehype-katex";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -58,7 +58,7 @@ import { downloadCsv } from "./utils/csv";
 const DEFAULT_BENCHMARK_SYMBOL = "SPY";
 const THEME_STORAGE_KEY = "alpharank-theme";
 
-type AppView = "dashboard" | "focus" | "risk" | "correlation" | "research" | "docs";
+type AppView = "dashboard" | "focus" | "risk" | "correlation" | "docs";
 
 function formatPctMagnitude(value: number): string {
   const scaled = value * 100;
@@ -493,141 +493,55 @@ function DocumentationView() {
   );
 }
 
-const PURCHASE_VIEW_HASH = "#avant-achat";
+const ALPHARANK_PATH = "/research/index.html";
+const ALPHARANK_SECTIONS = new Set(["#alpharank", "#avant-achat", "#evolution", "#backtest", "#documents"]);
+
+function alphaRankSection() {
+  const hash = window.location.hash;
+  return ALPHARANK_SECTIONS.has(hash) ? hash : "#alpharank";
+}
 
 function AlphaResearchView() {
-  const reports = {
-    purchase: {
-      title: "Avant achat",
-      description:
-        "Simulez le panier et examinez chaque titre. Les positions du fichier privé restent dans cet onglet.",
-      href: "/research/avant_achat.html",
-    },
-    performance: {
-      title: "Rapport de backtest complet",
-      description:
-        "33 KPI filtrables dans le temps, toutes les stratégies, model cards par année de départ et chaque portefeuille historique.",
-      href: "/research/backtest_performance_report.html",
-    },
-    methodology: {
-      title: "Étude causale v2 auditée",
-      description:
-        "KPI complets, positions à chaque mois, journal économique, qualité du modèle, fins de cotation et rapprochement v1/v2.",
-      href: "/research/methodology_v2_study.html",
-    },
-    attribution: {
-      title: "Attribution du backtest Legacy",
-      description:
-        "Contribution de chaque ticker et de chaque mois, avec audit de l'impact du preprocessing.",
-      href: "/research/legacy-attribution/index.html",
-    },
-    center: {
-      title: "Centre de recherche central",
-      description:
-        "Legacy EMA, boosting, SHAP, risque, production et historique du backtest.",
-      href: "/research/alpharank_research_center.html",
-    },
-    comparison: {
-      title: "Comparaison Legacy, Boosting et SPY",
-      description:
-        "Top 5, 10, 15 et 20, univers SEC comparable, performances annuelles et tests de robustesse.",
-      href: "/research/strategy_comparison.html",
-    },
-  } as const;
-  const [report, setReport] = useState<keyof typeof reports>(() =>
-    window.location.hash === PURCHASE_VIEW_HASH ? "purchase" : "performance",
-  );
-  const activeReport = reports[report];
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [initialSection] = useState(alphaRankSection);
+
+  // Keep the report mounted, including local input, when navigating between sections.
+  function syncSection() {
+    if (window.location.hash === "#portfolio") return;
+    const report = frame.current?.contentWindow;
+    const section = alphaRankSection();
+    if (report && report.location.pathname === ALPHARANK_PATH && report.location.hash !== section) {
+      report.location.replace(ALPHARANK_PATH + section);
+    }
+  }
 
   useEffect(() => {
-    if (report === "purchase") {
-      document.getElementById("avant-achat")?.scrollIntoView({ block: "start" });
-    } else if (window.location.hash === PURCHASE_VIEW_HASH) {
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    }
-  }, [report]);
+    window.addEventListener("hashchange", syncSection);
+    return () => window.removeEventListener("hashchange", syncSection);
+  }, []);
+
+  function connectReport() {
+    const report = frame.current?.contentWindow;
+    if (!report) return;
+    syncSection();
+    // An in-frame link has already created a browser history entry.
+    report.addEventListener("hashchange", () => {
+      if (window.location.hash === "#portfolio") return;
+      const section = report.location.hash;
+      if (ALPHARANK_SECTIONS.has(section) && window.location.hash !== section) {
+        window.history.replaceState(window.history.state, "", section);
+      }
+    });
+  }
 
   return (
-    <section className="research-view" id={report === "purchase" ? "avant-achat" : undefined}>
-      <div className="research-toolbar">
-        <div>
-          <span className="panel-kicker">AlphaRank research</span>
-          <h2>{activeReport.title}</h2>
-          <p>{activeReport.description}</p>
-        </div>
-        <div className="research-actions">
-          <div className="research-switcher" role="tablist" aria-label="Rapport AlphaRank">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={report === "performance"}
-              className={report === "performance" ? "is-active" : ""}
-              onClick={() => setReport("performance")}
-            >
-              Backtest complet
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={report === "purchase"}
-              className={report === "purchase" ? "is-active" : ""}
-              onClick={() => setReport("purchase")}
-            >
-              Avant achat
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={report === "methodology"}
-              className={report === "methodology" ? "is-active" : ""}
-              onClick={() => setReport("methodology")}
-            >
-              Étude causale v2
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={report === "attribution"}
-              className={report === "attribution" ? "is-active" : ""}
-              onClick={() => setReport("attribution")}
-            >
-              Attribution Legacy
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={report === "center"}
-              className={report === "center" ? "is-active" : ""}
-              onClick={() => setReport("center")}
-            >
-              Centre central
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={report === "comparison"}
-              className={report === "comparison" ? "is-active" : ""}
-              onClick={() => setReport("comparison")}
-            >
-              Comparaison stratégies
-            </button>
-          </div>
-          <a
-            className="button research-open-link"
-            href={activeReport.href}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {report === "purchase" ? "Plein écran" : "Ouvrir en plein écran"}
-          </a>
-        </div>
-      </div>
-      <iframe
-        className="research-frame"
-        src={activeReport.href}
-        title={activeReport.title}
-      />
-    </section>
+    <iframe
+      ref={frame}
+      src={ALPHARANK_PATH + initialSection}
+      title="AlphaRank"
+      onLoad={connectReport}
+      style={{ position: "fixed", inset: 0, width: "100%", height: "100%", border: 0 }}
+    />
   );
 }
 
@@ -718,10 +632,10 @@ function LifeHubSidebar(props: LifeHubSidebarProps) {
             </button>
             <button
               type="button"
-              className={`sidebar-tab ${financeView === "research" ? "is-active" : ""}`}
-              onClick={() => onFinanceViewChange("research")}
+              className="sidebar-tab"
+              onClick={() => { window.location.hash = "alpharank"; }}
             >
-              Alpha research
+              AlphaRank
             </button>
           </nav>
 
@@ -813,10 +727,24 @@ function AdditionalLifeArea(props: LifeAreaPlaceholderProps) {
 }
 
 export default function App() {
+  const [portfolio, setPortfolio] = useState(() => window.location.hash === "#portfolio");
+  useEffect(() => {
+    const navigate = () => setPortfolio(window.location.hash === "#portfolio");
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
+
+  useEffect(() => {
+    document.title = portfolio ? "Florian Hub" : "AlphaRank";
+  }, [portfolio]);
+
+  // Account requests belong exclusively to the explicitly opened portfolio.
+  return portfolio ? <PortfolioHub /> : <AlphaResearchView />;
+}
+
+function PortfolioHub() {
   const [activeAreaId, setActiveAreaId] = useState<LifeAreaId>(DEFAULT_LIFE_AREA_ID);
-  const [view, setView] = useState<AppView>(() =>
-    window.location.hash === PURCHASE_VIEW_HASH ? "research" : "dashboard",
-  );
+  const [view, setView] = useState<AppView>("dashboard");
   const [themeMode, setThemeMode] = useState<"light" | "dark">(() => {
     if (typeof window === "undefined") {
       return "dark";
@@ -1440,9 +1368,7 @@ export default function App() {
           ? "Risk"
           : view === "correlation"
             ? "Correlation"
-            : view === "research"
-              ? "Alpha research"
-              : "Documentation";
+            : "Documentation";
   const nextThemeLabel = themeMode === "dark" ? "Light mode" : "Dark mode";
   const pageWindowLabel =
     view === "focus"
@@ -1564,7 +1490,7 @@ export default function App() {
             </section>
             ) : null}
 
-            {view !== "docs" && view !== "research" && freshness ? (
+            {view !== "docs" && freshness ? (
             <section className={`freshness-banner freshness-${freshness.status}`}>
               <div>
                 <span className="panel-kicker">Data contract</span>
@@ -1583,7 +1509,7 @@ export default function App() {
             </section>
             ) : null}
 
-            {view !== "docs" && view !== "research" ? (
+            {view !== "docs" ? (
             <section className="summary-strip">
               <BalanceCard
                 label="Invested positions"
@@ -1613,7 +1539,6 @@ export default function App() {
             ) : null}
 
         {view === "docs" ? <DocumentationView /> : null}
-        {view === "research" ? <AlphaResearchView /> : null}
 
         {view === "focus" ? (
         <section className="panel focus-panel">

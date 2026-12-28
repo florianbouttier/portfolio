@@ -4,6 +4,20 @@ Updated: 2026-12-28
 
 ## AlphaRank documentation
 
+- [x] `SITE-009` — ouvrir la rubrique AlphaRank sur son accueil permanent,
+  synchroniser le catalogue public contrôlé et préserver les autres rapports.
+  `/` ouvre la dernière cible. `/#evolution`, `/#backtest`, `/#avant-achat`
+  et `/#documents` gardent les URL partageables. `/#portfolio` ouvre le Hub.
+  Après le build Vite, `scripts/sync_alpharank_portal.py` installe uniquement
+  les trois fichiers vérifiés de `outputs/alpharank_portal/current.json`
+  dans `frontend/dist/research/`. Définir `ALPHARANK_REPO` si AlphaRank
+  n’est pas le dépôt voisin. Relancer cette synchronisation suffit après une
+  publication `REPORT-037`, y compris pour le serveur de développement.
+  L’index bascule après le HTML autonome et le ZIP. Si la source manque,
+  la version déjà servie reste visible, sinon une indisponibilité est signalée.
+  Treize tests de synchronisation, contrôles TypeScript, build et navigation
+  sur ordinateur et mobile.
+
 - [x] `SITE-008` — intégrer la vue Avant achat dans Alpha research, avec
   les autres rapports inchangés et sans publier de données de compte.
   Le 28 décembre 2026, la vue publique du 24 décembre est servie par

@@ -28,3 +28,5 @@ echo "Building frontend bundle for production"
   export PATH="$NODE_BIN_DIR:$PATH"
   exec "$NPM" run build -- --emptyOutDir=false
 )
+
+"$PYBIN" "$ROOT_DIR/scripts/sync_alpharank_portal.py"
