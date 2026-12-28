@@ -493,8 +493,16 @@ function DocumentationView() {
   );
 }
 
+const PURCHASE_VIEW_HASH = "#avant-achat";
+
 function AlphaResearchView() {
   const reports = {
+    purchase: {
+      title: "Avant achat",
+      description:
+        "Simulez le panier et examinez chaque titre. Les positions du fichier privé restent dans cet onglet.",
+      href: "/research/avant_achat.html",
+    },
     performance: {
       title: "Rapport de backtest complet",
       description:
@@ -526,11 +534,21 @@ function AlphaResearchView() {
       href: "/research/strategy_comparison.html",
     },
   } as const;
-  const [report, setReport] = useState<keyof typeof reports>("performance");
+  const [report, setReport] = useState<keyof typeof reports>(() =>
+    window.location.hash === PURCHASE_VIEW_HASH ? "purchase" : "performance",
+  );
   const activeReport = reports[report];
 
+  useEffect(() => {
+    if (report === "purchase") {
+      document.getElementById("avant-achat")?.scrollIntoView({ block: "start" });
+    } else if (window.location.hash === PURCHASE_VIEW_HASH) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  }, [report]);
+
   return (
-    <section className="research-view">
+    <section className="research-view" id={report === "purchase" ? "avant-achat" : undefined}>
       <div className="research-toolbar">
         <div>
           <span className="panel-kicker">AlphaRank research</span>
@@ -547,6 +565,15 @@ function AlphaResearchView() {
               onClick={() => setReport("performance")}
             >
               Backtest complet
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={report === "purchase"}
+              className={report === "purchase" ? "is-active" : ""}
+              onClick={() => setReport("purchase")}
+            >
+              Avant achat
             </button>
             <button
               type="button"
@@ -591,7 +618,7 @@ function AlphaResearchView() {
             target="_blank"
             rel="noreferrer"
           >
-            Ouvrir en plein écran
+            {report === "purchase" ? "Plein écran" : "Ouvrir en plein écran"}
           </a>
         </div>
       </div>
@@ -787,7 +814,9 @@ function AdditionalLifeArea(props: LifeAreaPlaceholderProps) {
 
 export default function App() {
   const [activeAreaId, setActiveAreaId] = useState<LifeAreaId>(DEFAULT_LIFE_AREA_ID);
-  const [view, setView] = useState<AppView>("dashboard");
+  const [view, setView] = useState<AppView>(() =>
+    window.location.hash === PURCHASE_VIEW_HASH ? "research" : "dashboard",
+  );
   const [themeMode, setThemeMode] = useState<"light" | "dark">(() => {
     if (typeof window === "undefined") {
       return "dark";

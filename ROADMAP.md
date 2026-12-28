@@ -1,8 +1,15 @@
 # Roadmap
 
-Updated: 2026-08-30
+Updated: 2026-12-28
 
 ## AlphaRank documentation
+
+- [x] `SITE-008` — intégrer la vue Avant achat dans Alpha research, avec
+  les autres rapports inchangés et sans publier de données de compte.
+  Le 28 décembre 2026, la vue publique du 24 décembre est servie par
+  `/#avant-achat`. Seul `avant_achat.html` du générateur AlphaRank se copie
+  dans `frontend/public/research/`. Le scénario privé reste dans le navigateur.
+  Contrôle de la copie Vite et de l’import à 390 et 1 440 pixels.
 
 - [x] `SITE-002` — afficher le guide méthodologique canonique synchronisé depuis
   AlphaRank, conserver la méthodologie Portfolio dans un onglet séparé et rendre
