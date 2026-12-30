@@ -1,5 +1,9 @@
 # Portfolio Analytics
 
+## Bilan privé du CTO
+
+[Mode d’emploi du générateur Python](backend/app/closing_report/README.md) et [prompt pour Dot](backend/app/closing_report/DOT.md).
+
 ## Stack
 
 - Frontend: React + TypeScript + Vite

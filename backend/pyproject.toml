@@ -15,7 +15,9 @@ dependencies = [
   "pydantic>=2.11.0",
   "python-multipart>=0.0.20",
   "numpy>=2.2.0",
-  "yfinance>=0.2.65"
+  "yfinance>=0.2.65",
+  "Pillow>=11,<13",
+  "exchange-calendars>=4.8,<5"
 ]
 
 [project.optional-dependencies]
