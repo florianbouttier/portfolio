@@ -100,7 +100,17 @@ def test_closed_position_new_security_and_conversion_reconcile(payload):
 
 
 def test_stdin_fallback_reconciles_every_execution(payload, monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(cli.flex, "statements", lambda start, end: {start: object()})
+    def statements(start, end):
+        return {start + timedelta(days=n): object() for n in range((end - start).days)}
+
+    monkeypatch.setattr(cli.flex, "statements", statements)
+    requests = []
+
+    def quotes(day, currencies):
+        requests.append((day, currencies))
+        return {"NEW": D(21)}
+
+    monkeypatch.setattr(cli.market, "stock_closes", quotes)
     monkeypatch.setattr(cli.flex, "movements", lambda *args, **kwargs: [])
     monkeypatch.setattr(cli.flex, "book", lambda day, doc: replace(START, day=day))
     monkeypatch.setattr(cli.market, "sp500_at", lambda *args: (D(100), D(101)))
@@ -108,17 +118,22 @@ def test_stdin_fallback_reconciles_every_execution(payload, monkeypatch, tmp_pat
     monkeypatch.setattr(cli.sys, "stdin", StringIO(json.dumps(payload)))
     args = ["--mode", "soir", "--mcp-stdin", "--output-dir", str(tmp_path)]
     assert cli.main(args, now=NOW) == 0
-    assert capsys.readouterr().out.strip().endswith("-provisoire.png")
+    paths = capsys.readouterr().out.splitlines()
+    assert requests == [(END, {"NEW": "EUR"})]
+    assert len(set(paths)) == 3  # Shortened Friday and final NYSE session of November.
+    assert all(path.endswith("-provisoire.png") for path in paths)
     payload["trades"].pop()
     monkeypatch.setattr(cli.sys, "stdin", StringIO(json.dumps(payload)))
     assert cli.main(args, now=NOW) == 2
     assert not capsys.readouterr().out
     with pytest.raises(ValueError, match="T2"):
         cli.period.build(cli.period.midnight(END), NOW, NOW, payload)
-    with pytest.raises(ValueError, match="trésorerie"):
+    with pytest.raises(ValueError, match="T2"):
         cli.period.build(
             cli.period.midnight(END), datetime.fromisoformat(payload["observed_at"]), NOW, payload
         )
+    with pytest.raises(ValueError, match="trésorerie"):
+        cli.period.build(cli.market.close_time(START.day), cli.market.close_time(END), NOW, payload)
 
 
 @pytest.mark.parametrize(

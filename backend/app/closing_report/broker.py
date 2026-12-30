@@ -94,7 +94,11 @@ def _book(data: _Capture, day: date) -> Book:
 def snapshot(
     payload: dict, start: Book, end: date, now: datetime, *, since: datetime | None = None
 ) -> tuple[Book, list[Flow]]:
-    """Build the provisional book. The caller must reconcile it with performance.calculate."""
+    """Return observed holdings and fills since the last complete Flex day.
+
+    With an explicit start, include late trades so the caller can unwind them
+    from cash and quantities before applying the regular-session prices.
+    """
     try:
         data = _Capture.model_validate(payload)
     except ValidationError:
@@ -113,7 +117,9 @@ def snapshot(
     for trade in data.trades:
         timestamp = _time(trade.trade_time)
         if since is not None:
-            if not since <= timestamp < observed:
+            if timestamp > observed:
+                raise ValueError("Exécution IBKR postérieure à la capture.")
+            if timestamp < since:
                 continue
         elif timestamp.astimezone(market.NEW_YORK).date() <= start.day or timestamp > close:
             continue

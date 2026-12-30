@@ -145,8 +145,10 @@ def offline(monkeypatch):
 def test_morning_and_explicit_day_agree_and_never_serve_old_files(tmp_path, capsys, offline):
     args = ["--output-dir", str(tmp_path)]
     target = tmp_path / f"alpharank-{END}.png"
-    assert cli.main([*args, "--mode", "soir"], now=EVENING) == 3
-    assert not capsys.readouterr().out
+    assert cli.main([*args, "--mode", "soir"], now=EVENING) == 0
+    evening = tmp_path / f"alpharank-cloture-{START}_{END}.png"
+    assert capsys.readouterr().out.strip() == str(evening)
+    assert evening.exists() and not target.exists()
     for target_args in (
         ["--mode", "matin"],
         ["--date", str(END)],
@@ -405,3 +407,31 @@ def test_periods_replay_identically_at_different_run_dates(end_date, monkeypatch
     assert now.fixed_usd_gain == 5 and now.eur == D(4) / 90
     with pytest.raises(ValueError, match="futures"):
         period.build(t1, t2, t2 - timedelta(seconds=1))
+
+
+def test_replay_does_not_hide_valid_daily_if_start_of_month_is_missing(tmp_path, capsys, offline):
+    day = date(2026, 12, 31)
+    offline.clear()
+    for i in range(2):
+        stamp = day - timedelta(days=i)
+        offline[stamp] = statement(stamp)
+    args = ["--mode", "soir", "--replay", str(day), "--output-dir", str(tmp_path)]
+    now = datetime.fromisoformat("2027-01-02T07:15+01:00")
+    assert cli.main(args, now=now) == 3
+    output = capsys.readouterr()
+    assert output.out.strip() == str(tmp_path / "alpharank-cloture-2026-12-30_2026-12-31.png")
+    assert "FLEX_EN_ATTENTE Semaine" in output.err and "FLEX_EN_ATTENTE Mois" in output.err
+    with pytest.raises(SystemExit):
+        cli.main([*args, "--mcp-stdin"], now=now)
+    assert cli.main(args, now=EVENING) == 2  # A replay cannot anticipate tomorrow.
+
+
+def test_morning_month_start_can_fall_on_a_sunday(tmp_path, offline, capsys):
+    start = date(2026, 1, 30)
+    for i in range(29):
+        day = start + timedelta(days=i)
+        if day.weekday() < 5:
+            offline[day] = statement(day)
+    now = datetime.fromisoformat("2026-03-01T07:15+01:00")
+    assert cli.main(["--mode", "matin", "--output-dir", str(tmp_path)], now=now) == 0
+    assert capsys.readouterr().out.strip() == str(tmp_path / "alpharank-mois-2026-02-01_2026-03-01.png")

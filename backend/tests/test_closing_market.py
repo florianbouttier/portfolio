@@ -36,7 +36,13 @@ def test_early_close_holiday_and_weekend():
 
 def simulated_feed(monkeypatch, *, days=(START, END), **overrides):
     result = {
-        "meta": {"currency": "USD", "symbol": "^GSPC", "instrumentType": "INDEX", "dataGranularity": "1d"},
+        "meta": {
+            "currency": "USD",
+            "symbol": "^GSPC",
+            "instrumentType": "INDEX",
+            "dataGranularity": "1d",
+            "regularMarketTime": int(market.close_time(days[-1]).timestamp()),
+        },
         "timestamp": [
             int(datetime(d.year, d.month, d.day, 9, 30, tzinfo=market.NEW_YORK).timestamp()) for d in days
         ],
@@ -123,6 +129,8 @@ def test_price_index_only_and_adjacent_sessions(monkeypatch):
 @pytest.mark.parametrize(
     ("key", "value"),
     [
+        ("regularMarketTime", None),
+        ("regularMarketTime", int(market.close_time(END).timestamp()) - 1),
         ("symbol", "SPY"),
         ("currency", "EUR"),
         ("instrumentType", "ETF"),

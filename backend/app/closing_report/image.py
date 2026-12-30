@@ -84,7 +84,7 @@ def _scale(steps: list[Step]) -> tuple[D, D, D]:
     return floor, max(ceiling, floor + tick), tick
 
 
-def render(report: Report) -> Image.Image:
+def render(report: Report, period_label: str = "") -> Image.Image:
     r = report
     steps = waterfall(r)
     left, pad = 172, 58
@@ -134,7 +134,10 @@ def render(report: Report) -> Image.Image:
     )
     label(right, 61, date_text, 45, WHITE, align="r", limit=width * 0.51)
     rule(120, "#365061")
-    label(pad, 168, "PROVISOIRE" if r.provisional else "BILAN", 35, PEACH if r.provisional else MINT, True)
+    title = "PROVISOIRE" if r.provisional else "BILAN"
+    if period_label:
+        title = f"{period_label.upper()}   ·   {title}"
+    label(pad, 168, title, 35, PEACH if r.provisional else MINT, True, limit=width * 0.255)
     cols = (width * 0.41, width * 0.60, width * 0.79, right)
     for x, name in zip(cols, ("Portefeuille", "S&P 500", "Écart", "Gain net"), strict=True):
         label(x, 169, name, 40, "#C2D3E1", True, "r")

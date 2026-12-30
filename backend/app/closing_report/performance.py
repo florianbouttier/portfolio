@@ -123,15 +123,20 @@ def calculate(
     t1: datetime | None = None,
     t2: datetime | None = None,
     rates: dict[datetime, D] | None = None,
+    close_to_close: bool = False,
 ) -> Report:
     """Attribute security P&L, cash FX and conversions exactly once.
 
     No owner flows are allowed. Each return contribution is a fraction of
     opening equity, including cash. FX conversions are internal transfers.
+    Closing auctions belong to the session that just ended, whereas an
+    entry at midnight belongs to the new civil day.
     """
     initial, final = start.total(), end.total()
-    if (t1 is None) != (t2 is None) or (
-        t1 and (t1.utcoffset() is None or t2.utcoffset() is None or t1 >= t2)
+    if (
+        (close_to_close and t1 is None)
+        or (t1 is None) != (t2 is None)
+        or (t1 and (t1.utcoffset() is None or t2.utcoffset() is None or t1 >= t2))
     ):
         raise ValueError("Bornes temporelles invalides.")
     if start.day > end.day or (start.day == end.day and not t1) or min(initial, final, *index) <= 0:
@@ -143,7 +148,11 @@ def calculate(
     by_contract = defaultdict(list)
     cash_delta = defaultdict(D)
     for flow in flows:
-        if t1 and (flow.at is None or flow.at.utcoffset() is None or not t1 <= flow.at < t2):
+        if t1 and (
+            flow.at is None
+            or flow.at.utcoffset() is None
+            or not (t1 < flow.at <= t2 if close_to_close else t1 <= flow.at < t2)
+        ):
             raise ValueError("Opération en dehors de la période.")
         if flow.currency not in start.fx or flow.currency not in end.fx:
             raise ValueError("Change manquant pour une opération.")
