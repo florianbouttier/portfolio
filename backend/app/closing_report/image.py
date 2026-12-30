@@ -13,21 +13,6 @@ from .performance import ZERO, Report
 NAVY, INK, SLATE = "#10253A", "#142B40", "#4C6478"
 TEAL, RED, MINT, PEACH = "#116C5D", "#BD373F", "#68E7C3", "#FFAA91"
 WHITE, RULE, MIST = "#FFFFFF", "#D9E3E9", "#F0F5F7"
-MONTHS = [
-    "janvier",
-    "février",
-    "mars",
-    "avril",
-    "mai",
-    "juin",
-    "juillet",
-    "août",
-    "septembre",
-    "octobre",
-    "novembre",
-    "décembre",
-]
-WEEKDAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
 
 
 @lru_cache(maxsize=64)
@@ -63,23 +48,28 @@ class Step:
 
 
 def waterfall(report: Report) -> list[Step]:
-    """Mirror Today Focus. Sort by absolute EUR impact, draw the local impact."""
+    """USD stocks, US index ETF, currency translation, EUR investments and EUR total."""
     result = []
     running = ZERO
-    rows = sorted(report.rows, key=lambda row: -abs(row.contribution))
+    rows = sorted(report.rows, key=lambda row: (row.sp500, -abs(row.fixed_contribution)))
     if report.cash.fixed_contribution:
         rows.append(report.cash)
-    for row in rows:
-        following = running + row.fixed_contribution
-        result.append(Step(row.symbol, running, following, row.local_return, row.currency))
-        running = following
-    # Totals always start at zero, even when the result is negative.
-    return [
-        *result,
-        Step("Local", ZERO, report.fixed, is_total=True),
-        Step("Change", report.fixed, report.eur),
-        Step("Total", ZERO, report.eur, currency="EUR", is_total=True),
-    ]
+    for currency in ("USD", "EUR"):
+        for row in rows:
+            if row.currency != currency:
+                continue
+            following = running + row.fixed_contribution
+            result.append(Step(row.symbol, running, following, row.local_return, currency))
+            running = following
+        if currency == "USD":
+            result.append(Step("Bloc US", ZERO, running, currency="USD", is_total=True))
+            translated = running + report.change
+            result.append(Step("Change", running, translated, currency="EUR"))
+            running = translated
+    if abs(running - report.eur) * report.initial > D("0.005"):
+        raise ValueError("Écart entre le cumul des barres et le rendement du compte.")
+    result.append(Step("Total", ZERO, report.eur, currency="EUR", is_total=True))
+    return result
 
 
 def _scale(steps: list[Step]) -> tuple[D, D, D]:
@@ -135,10 +125,14 @@ def render(report: Report) -> Image.Image:
     draw.polygon([(84, 91), (93, 70), (102, 91)], MINT)
     label(150, 60, "AlphaRank", 53, WHITE, True)
     label(490, 61, "CTO   /   " + number(r.final, 0, False) + " €", 44, MINT, True)
-    date_text = f"{WEEKDAYS[r.end.weekday()]} {r.end.day} {MONTHS[r.end.month - 1]} {r.end.year}"
-    label(right, 61, date_text, 45, WHITE, align="r")
+    date_text = (
+        f"{r.t1:%d/%m/%Y %H:%M}   –   {r.t2:%d/%m/%Y %H:%M}   ·   Paris"
+        if r.t1
+        else f"{r.start:%d/%m/%Y}   –   {r.end:%d/%m/%Y}"
+    )
+    label(right, 61, date_text, 45, WHITE, align="r", limit=width * 0.51)
     rule(120, "#365061")
-    label(pad, 168, "PROVISOIRE" if r.provisional else "CLÔTURE", 35, PEACH if r.provisional else MINT, True)
+    label(pad, 168, "PROVISOIRE" if r.provisional else "BILAN", 35, PEACH if r.provisional else MINT, True)
     cols = (width * 0.41, width * 0.60, width * 0.79, right)
     for x, name in zip(cols, ("Portefeuille", "S&P 500", "Écart", "Gain net"), strict=True):
         label(x, 169, name, 40, "#C2D3E1", True, "r")
@@ -178,7 +172,7 @@ def render(report: Report) -> Image.Image:
     def ordinate(value):
         return 1328 - round((value - floor) * 700 / (ceiling - floor))
 
-    summary_x = round(right - 3 * pitch)
+    summary_x = round(left + next(i for i, s in enumerate(steps) if s.is_total) * pitch)
     draw.rectangle((summary_x, 565, right, 1632), fill=MIST)
     for i in range(int((ceiling - floor) / tick) + 1):
         level = floor + i * tick
@@ -220,7 +214,7 @@ def render(report: Report) -> Image.Image:
                 bar_width - 10,
                 halo,
             )
-        value = number(step.delta * 100, 1) + (" %" if step.is_total else " pt")
+        value = number(step.delta * 100, 1) + (" %" if i == len(steps) - 1 else " pt")
         label(
             x,
             center + (22 if has_return else 0),
@@ -233,17 +227,32 @@ def render(report: Report) -> Image.Image:
             halo,
         )
         label(x, 1476, step.label, 40, INK, True, "m", pitch - 10)
-        unit = step.currency or ("TAUX FIXE" if step.is_total else "")
-        if unit:
-            label(x, 1521, unit, 30, SLATE, False, "m", pitch - 10)
-        label(x, 1590, number(step.delta * r.initial, 0) + " €", 36, color, True, "m", pitch - 10)
+        label(x, 1521, step.currency, 30, SLATE, False, "m", pitch - 10)
+        amount = step.delta * r.initial
+        if step.currency == "USD":
+            amount /= r.opening_rate
+        label(
+            x,
+            1590,
+            number(amount, 0) + (" $" if step.currency == "USD" else " €"),
+            36,
+            color,
+            True,
+            "m",
+            pitch - 10,
+        )
 
     rule(1632)
-    source = "IBKR MCP · estimation après clôture" if r.provisional else "IBKR Flex · clôtures rapprochées"
+    source = (
+        "IBKR MCP · estimation après clôture" if r.provisional else "IBKR Flex · derniers cours de clôture"
+    )
+    note = "Les points sont rapportés au CTO initial, liquidités incluses."
+    if any(row.sp500 for row in r.rows):
+        note += " L’ETF S&P 500 est valorisé en USD aux bornes et à chaque opération."
     label(
         pad,
         1682,
-        f"Gains par titre aux taux du {r.start:%d/%m}. Le change inclus dans les cours des ETF reste dans leur performance. Les conversions du compte figurent dans « Change ».",
+        note,
         38,
         SLATE,
         limit=width - 2 * pad,
@@ -251,7 +260,7 @@ def render(report: Report) -> Image.Image:
     label(
         pad,
         1740,
-        f"{source}    /    Du {r.start:%d/%m} au {r.end:%d/%m/%Y}    /    S&P 500 hors dividendes    /    Écarts et totaux calculés avant arrondi",
+        f"{source}    /    1 $ = {number(r.opening_rate, 5, False)} € puis {number(r.closing_rate, 5, False)} €    /    S&P 500 hors dividendes    /    Calculs avant arrondi",
         35,
         SLATE,
         True,

@@ -9,31 +9,13 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from xml.etree import ElementTree
-from zoneinfo import ZoneInfo
 
-from . import flex, market
+from . import flex, market, period
 from .image import render
-from .performance import Report, calculate
+from .performance import Report
 
 DEFAULT_DIR = Path.home() / "Library/Application Support/AlphaRank/reports"
 REPO = Path(__file__).resolve().parents[3]
-
-
-def build(start: date, end: date, now: datetime, use_mcp: bool) -> Report:
-    days = flex.statements(start, end)
-    opening = flex.book(start, days[start])
-    provisional = end not in days
-    if not provisional:
-        closing = flex.book(end, days[end])
-        flows = flex.movements(days, start)
-    elif use_mcp:
-        from .broker import snapshot
-
-        payload = json.load(sys.stdin, parse_float=Decimal)
-        closing, flows = snapshot(payload, opening, end, now)
-    else:
-        raise flex.PendingStatement(f"Relevé de clôture du {end} absent.")
-    return calculate(opening, closing, flows, market.sp500_closes(start, end), provisional=provisional)
 
 
 def write_image(report: Report, directory: Path) -> Path:
@@ -42,7 +24,10 @@ def write_image(report: Report, directory: Path) -> Path:
         raise ValueError("Le bilan doit rester hors du dépôt.")
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     suffix = "-provisoire" if report.provisional else ""
-    target = directory / f"alpharank-{report.end}{suffix}.png"
+    name = str(report.t1.date())
+    if not report.provisional and report.t2.date() != report.t1.date() + period.DAY:
+        name += f"_{report.t2.date()}"
+    target = directory / f"alpharank-{name}{suffix}.png"
     image = render(report)
     with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
         tmp = Path(out.name)
@@ -56,15 +41,19 @@ def write_image(report: Report, directory: Path) -> Path:
 
 
 def main(args: list[str] | None = None, *, now: datetime | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Bilan privé du CTO, de clôture à clôture.")
+    parser = argparse.ArgumentParser(description="Bilan privé du CTO entre deux minuits à Paris.")
     target = parser.add_mutually_exclusive_group(required=True)
-    target.add_argument("--date", type=date.fromisoformat, help="Séance précise au format AAAA-MM-JJ")
+    target.add_argument("--date", type=date.fromisoformat, help="Journée au format AAAA-MM-JJ")
+    target.add_argument("--t1", type=period.boundary, help="Début inclus, date ou minuit ISO")
+    parser.add_argument("--t2", type=period.boundary, help="Fin exclue, date ou minuit ISO")
     target.add_argument("--mode", choices=["soir", "matin"])
     parser.add_argument(
         "--mcp-stdin", action="store_true", help="Lecture provisoire du soir sur entrée standard"
     )
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_DIR)
     options = parser.parse_args(args)
+    if (options.t1 is None) != (options.t2 is None):
+        parser.error("Indiquer --t1 et --t2 ensemble.")
     if options.mcp_stdin and options.mode != "soir":
         parser.error("Le relevé provisoire est réservé au mode soir.")
     now = now or datetime.now(UTC)
@@ -73,7 +62,7 @@ def main(args: list[str] | None = None, *, now: datetime | None = None) -> int:
             day = (
                 now.astimezone(market.NEW_YORK).date()
                 if options.mode == "soir"
-                else now.astimezone(ZoneInfo("Europe/Paris")).date() - timedelta(days=1)
+                else now.astimezone(period.PARIS).date() - timedelta(days=1)
             )
             if not market.is_session(day):
                 print("PAS_DE_SEANCE")
@@ -85,8 +74,10 @@ def main(args: list[str] | None = None, *, now: datetime | None = None) -> int:
                 return 0
         else:
             day = options.date
-        start, end = market.sessions(day, now)
-        report = build(start, end, now, options.mcp_stdin)
+        t1 = options.t1 or period.midnight(day)
+        t2 = options.t2 or (now if options.mode == "soir" else period.midnight(day + period.DAY))
+        capture = json.load(sys.stdin, parse_float=Decimal) if options.mcp_stdin else None
+        report = period.build(t1, t2, now, capture)
         print(write_image(report, options.output_dir))
         return 0
     except flex.PendingStatement as error:

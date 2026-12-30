@@ -91,7 +91,9 @@ def _book(data: _Capture, day: date) -> Book:
     return Book(day, positions, cash, fx)
 
 
-def snapshot(payload: dict, start: Book, end: date, now: datetime) -> tuple[Book, list[Flow]]:
+def snapshot(
+    payload: dict, start: Book, end: date, now: datetime, *, since: datetime | None = None
+) -> tuple[Book, list[Flow]]:
     """Build the provisional book. The caller must reconcile it with performance.calculate."""
     try:
         data = _Capture.model_validate(payload)
@@ -99,7 +101,7 @@ def snapshot(payload: dict, start: Book, end: date, now: datetime) -> tuple[Book
         raise ValueError("Capture IBKR incomplète ou invalide.") from None
     observed, close = _time(data.observed_at), market.close_time(end)
     if (
-        market.sessions(end, now)[0] != start.day
+        (since is None and market.sessions(end, now)[0] != start.day)
         or not close <= observed <= close + timedelta(minutes=60)
         or not observed <= now <= observed + timedelta(minutes=15)
     ):
@@ -110,7 +112,10 @@ def snapshot(payload: dict, start: Book, end: date, now: datetime) -> tuple[Book
     seen = set()
     for trade in data.trades:
         timestamp = _time(trade.trade_time)
-        if timestamp.astimezone(market.NEW_YORK).date() <= start.day or timestamp > close:
+        if since is not None:
+            if not since <= timestamp < observed:
+                continue
+        elif timestamp.astimezone(market.NEW_YORK).date() <= start.day or timestamp > close:
             continue
         if trade.trade_id in seen:
             raise ValueError("Exécution IBKR dupliquée.")
@@ -142,6 +147,7 @@ def snapshot(payload: dict, start: Book, end: date, now: datetime) -> tuple[Book
                 -qty * trade.price,
                 -abs(trade.commission),
                 currency,
+                at=timestamp,
             )
         )
     return book, flows

@@ -1,6 +1,7 @@
 """Synthetic IBKR MCP capture on the shortened session after Thanksgiving."""
 
 import json
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal as D
 from io import StringIO
@@ -83,7 +84,9 @@ def test_closed_position_new_security_and_conversion_reconcile(payload):
         payload["trades"].append(dict(payload["trades"][0], trade_id=when, trade_time=when))
     book, flows = snapshot(payload, START, END, NOW)
     assert book.positions == {"99": Position("NEW", "EUR", D(4), D(84))}
-    assert flows == [
+    assert all(f.at is not None for f in flows)
+    assert flows[3].at == flows[4].at == datetime.fromisoformat(payload["trades"][1]["trade_time"])
+    assert [replace(f, at=None, instrument=None) for f in flows] == [
         Flow("EUR", D(40), conversion=True),
         Flow("USD", D(-50), conversion=True),
         Flow("USD", D(-1)),
@@ -96,16 +99,22 @@ def test_closed_position_new_security_and_conversion_reconcile(payload):
     assert report.provisional and report.final == D("345.19")
 
 
-def test_stdin_fallback_reconciles_every_execution(payload, monkeypatch):
-    monkeypatch.setattr(cli.flex, "statements", lambda *args: {START.day: object()})
-    monkeypatch.setattr(cli.flex, "book", lambda *args: START)
-    monkeypatch.setattr(cli.market, "sp500_closes", lambda *args: (D(100), D(101)))
+def test_stdin_fallback_reconciles_every_execution(payload, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli.flex, "statements", lambda start, end: {start: object()})
+    monkeypatch.setattr(cli.flex, "movements", lambda *args, **kwargs: [])
+    monkeypatch.setattr(cli.flex, "book", lambda day, doc: replace(START, day=day))
+    monkeypatch.setattr(cli.market, "sp500_at", lambda *args: (D(100), D(101)))
+    monkeypatch.setattr(cli.period.fx, "eur_per_usd", lambda instants: {i: D("0.81") for i in instants})
     monkeypatch.setattr(cli.sys, "stdin", StringIO(json.dumps(payload)))
-    assert cli.build(START.day, END, NOW, use_mcp=True).provisional
+    args = ["--mode", "soir", "--mcp-stdin", "--output-dir", str(tmp_path)]
+    assert cli.main(args, now=NOW) == 0
+    assert capsys.readouterr().out.strip().endswith("-provisoire.png")
     payload["trades"].pop()
     monkeypatch.setattr(cli.sys, "stdin", StringIO(json.dumps(payload)))
+    assert cli.main(args, now=NOW) == 2
+    assert not capsys.readouterr().out
     with pytest.raises(ValueError, match="trésorerie"):
-        cli.build(START.day, END, NOW, use_mcp=True)
+        cli.period.build(cli.period.midnight(END), NOW, NOW, payload)
 
 
 @pytest.mark.parametrize(

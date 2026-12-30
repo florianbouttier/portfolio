@@ -46,9 +46,24 @@ def _price(value: object) -> Decimal:
 
 
 def sp500_closes(start: date, end: date) -> tuple[Decimal, Decimal]:
-    """Fetch ^GSPC in USD, never substituting SPY, adjusted prices or a live quote."""
+    """Fetch ^GSPC in USD for two consecutive sessions."""
     if xcals.get_calendar("XNYS").previous_session(end).date() != start:
         raise ValueError("Les deux séances doivent être consécutives.")
+    return _sp500_range(start, end)
+
+
+def sp500_at(t1: datetime, t2: datetime) -> tuple[Decimal, Decimal]:
+    """Use the last completed NYSE session at each instant, even if both map to one close."""
+    if t1.utcoffset() is None or t2.utcoffset() is None or t1.astimezone(UTC) >= t2.astimezone(UTC):
+        raise ValueError("Deux instants chronologiques avec fuseau sont requis.")
+    return _sp500_range(sessions(None, t1)[1], sessions(None, t2)[1])
+
+
+def _sp500_range(start: date, end: date) -> tuple[Decimal, Decimal]:
+    """Use daily price-index closes only. Reject missing sessions and provisional live bars."""
+    if close_time(end) > datetime.now(UTC):
+        raise ValueError("La clôture du S&P 500 n’a pas encore eu lieu.")
+    expected = xcals.get_calendar("XNYS").sessions_in_range(start, end).date.tolist()
     first = datetime.combine(start, time.min, NEW_YORK)
     until = datetime.combine(end + timedelta(days=1), time.min, NEW_YORK)
     request = Request(
@@ -71,11 +86,12 @@ def sp500_closes(start: date, end: date) -> tuple[Decimal, Decimal]:
         ):
             raise ValueError
         days = [datetime.fromtimestamp(ts, NEW_YORK).date() for ts in result["timestamp"]]
-        if days != [start, end]:
-            raise ValueError
         (quote,) = result["indicators"]["quote"]
-        opening, closing = quote["close"]
-        return _price(opening), _price(closing)
+        closes = quote["close"]
+        if days != expected or not isinstance(closes, list) or len(closes) != len(days):
+            raise ValueError
+        prices = [_price(value) for value in closes]
+        return prices[0], prices[-1]
     except (OSError, InvalidOperation, KeyError, TypeError, ValueError, OverflowError, AttributeError):
         raise ValueError(
             f"Clôtures du S&P 500 invérifiables pour les séances du {start} et du {end}."

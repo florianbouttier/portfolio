@@ -1,10 +1,10 @@
 """Read-only adapter for the accepted daily Flex statements of a single CTO."""
 
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal as D
 from xml.etree import ElementTree as ET
 
-from app.services.focus_flex import _account_ids, _statements
+from app.services.focus_flex import _account_ids, _execution_time, _statements
 
 from .performance import ZERO, Book, Flow, Position, number
 
@@ -54,7 +54,9 @@ def book(day: date, statement: ET.Element) -> Book:
             or abs(qty * mark - value) > D("0.02")
         ):
             raise ValueError("Position absente, dupliquée ou incohérente.")
-        positions[key] = Position(row.attrib["symbol"].upper(), row.attrib["currency"], qty, value)
+        positions[key] = Position(
+            row.attrib["symbol"].upper(), row.attrib["currency"], qty, value, row.get("isin") or ""
+        )
     cash = {}
     for row in statement.findall("CashReport/CashReportCurrency"):
         ccy = row.attrib["currency"]
@@ -77,6 +79,9 @@ def execution(
     fee: D,
     fee_currency: str,
     taxes: D = ZERO,
+    *,
+    at: datetime | None = None,
+    isin: str = "",
 ) -> list[Flow]:
     """Signed quantities and cash proceeds. Fees and taxes are additional signed cash legs."""
     if qty * proceeds >= 0:
@@ -85,33 +90,41 @@ def execution(
         left, right = symbol.split(".")
         if right != currency or not left or left == right:
             raise ValueError("Paire de devises ambiguë.")
-        items = [Flow(left, qty, conversion=True), Flow(right, proceeds, conversion=True)]
+        items = [Flow(left, qty, conversion=True, at=at), Flow(right, proceeds, conversion=True, at=at)]
         contract = None
     elif kind == "STK" and contract:
-        items = [Flow(currency, proceeds, contract, qty)]
+        instrument = Position(symbol, currency, ZERO, ZERO, isin)
+        items = [Flow(currency, proceeds, contract, qty, at=at, instrument=instrument)]
     else:
         raise ValueError("Instrument non pris en charge.")
     if fee:
-        items.append(Flow(fee_currency, fee, contract))
+        items.append(Flow(fee_currency, fee, contract, at=at))
     if taxes:
-        items.append(Flow(currency, taxes, contract))
+        items.append(Flow(currency, taxes, contract, at=at))
     return items
 
 
-def movements(days: dict[date, ET.Element], start: date) -> list[Flow]:
+def movements(days: dict[date, ET.Element], start: date, *, since: datetime | None = None) -> list[Flow]:
     flows = []
     seen = set()
     for day, statement in days.items():
-        if day <= start:
+        if day < start or (day == start and since is None):
             continue
         if any(
             statement.find(section) is None for section in ("Trades", "CashTransactions", "CorporateActions")
         ):
             raise ValueError("Rubrique des mouvements manquante.")
-        if statement.find("CorporateActions/CorporateAction") is not None:
+        if day > start and statement.find("CorporateActions/CorporateAction") is not None:
             raise ValueError("Opération sur titres à rapprocher avant diffusion.")
         for row in statement.findall("Trades/Trade"):
             t = row.attrib
+            stamp = _execution_time(t["dateTime"]) if t.get("dateTime") else None
+            if since and not stamp:
+                raise ValueError("Heure d’exécution manquante.")
+            if since and stamp < since:
+                if day > start:
+                    raise ValueError("Date comptable incompatible avec l’exécution.")
+                continue
             if t["levelOfDetail"] != "EXECUTION" or date.fromisoformat(t["tradeDate"]) != day:
                 raise ValueError("Détail des exécutions requis.")
             key = t["tradeID"]
@@ -132,9 +145,20 @@ def movements(days: dict[date, ET.Element], start: date) -> list[Flow]:
                     number(t["ibCommission"]),
                     t.get("ibCommissionCurrency") or t["currency"],
                     number(t.get("taxes") or 0),
+                    at=stamp,
+                    isin=t.get("isin") or "",
                 )
             )
         for row in statement.findall("CashTransactions/CashTransaction"):
+            raw = row.get("dateTime") or day.isoformat()
+            # Date-only interest and tax entries belong to the book date.
+            stamp = _execution_time(
+                raw if len(raw) > 10 else datetime.combine(date.fromisoformat(raw), time.min).isoformat()
+            )
+            if since and stamp < since:
+                if day > start:
+                    raise ValueError("Encaissement antérieur au relevé initial.")
+                continue
             kind = row.attrib["type"]
             if kind not in {
                 "Dividends",
@@ -145,5 +169,7 @@ def movements(days: dict[date, ET.Element], start: date) -> list[Flow]:
                 "Payment In Lieu Of Dividends",
             }:
                 raise ValueError("Flux externe ou mouvement de trésorerie à qualifier.")
-            flows.append(Flow(row.attrib["currency"], number(row.attrib["amount"]), row.get("conid") or None))
+            flows.append(
+                Flow(row.attrib["currency"], number(row.attrib["amount"]), row.get("conid") or None, at=stamp)
+            )
     return flows

@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 from app.closing_report import __main__ as cli
-from app.closing_report import flex, market
+from app.closing_report import flex, market, period
 from app.closing_report.performance import Book, Flow, Position, calculate
 from PIL import Image
 
@@ -137,15 +137,22 @@ def offline(monkeypatch):
     docs = {START: statement(START), END: statement(END, price=11)}
     monkeypatch.setattr(flex, "_account_ids", lambda _: {"test"})
     monkeypatch.setattr(flex, "_statements", lambda ids, end: {d: {"test": s} for d, s in docs.items()})
-    monkeypatch.setattr(market, "sp500_closes", lambda a, b: INDEX)
+    monkeypatch.setattr(market, "sp500_at", lambda a, b: INDEX)
+    monkeypatch.setattr(period.fx, "eur_per_usd", lambda instants: {t: D("0.8") for t in instants})
     return docs
 
 
-def test_morning_and_evening_agree_and_never_serve_old_files(tmp_path, capsys, offline):
+def test_morning_and_explicit_day_agree_and_never_serve_old_files(tmp_path, capsys, offline):
     args = ["--output-dir", str(tmp_path)]
     target = tmp_path / f"alpharank-{END}.png"
-    for mode, now in (("soir", EVENING), ("matin", MORNING)):
-        assert cli.main([*args, "--mode", mode], now=now) == 0
+    assert cli.main([*args, "--mode", "soir"], now=EVENING) == 3
+    assert not capsys.readouterr().out
+    for target_args in (
+        ["--mode", "matin"],
+        ["--date", str(END)],
+        ["--t1", "2025-03-10", "--t2", "2025-03-11"],
+    ):
+        assert cli.main([*args, *target_args], now=MORNING) == 0
         assert capsys.readouterr().out.strip() == str(target)
         assert target.stat().st_mode & 0o077 == 0
         with Image.open(target) as im:
@@ -185,7 +192,7 @@ def test_rejects_repo_output_even_through_symlink_and_redacts_errors(tmp_path, c
     ],
 )
 def test_only_one_evening_window(when, expected, capsys, monkeypatch):
-    monkeypatch.setattr(cli, "build", lambda *args: pytest.fail("No account access expected"))
+    monkeypatch.setattr(period, "build", lambda *args: pytest.fail("No account access expected"))
     assert cli.main(["--mode", "soir"], now=datetime.fromisoformat(when)) == 0
     assert capsys.readouterr().out.strip() == expected
 
@@ -207,14 +214,14 @@ def test_waterfall_separates_listing_performance_from_cash_and_currency_translat
     flows = flex.execution("CASH", "EUR.USD", "USD", None, D(43), D(-50), D(0), "USD")
     flows += flex.execution("STK", "BBB", "EUR", "b", D(4), D(-40), D(-1), "EUR")
     report = calculate(start, end, flows, INDEX)
-    usd, eur, local, fx_step, total = waterfall(report)
+    usd, local, fx_step, eur, total = waterfall(report)
     assert (usd.label, usd.currency, usd.local_return) == ("AAA", "USD", D("0.1"))
     assert (eur.label, eur.currency, eur.local_return) == ("BBB", "EUR", -D(3) / 40)
     assert usd.start == local.start == total.start == 0
-    assert usd.end == eur.start
-    assert eur.end == local.end == fx_step.start
-    assert fx_step.end == total.end == report.eur
-    assert [s.delta * report.initial for s in (usd, eur, local, fx_step, total)] == [8, -3, 5, 19, 24]
+    assert usd.end == local.end == fx_step.start
+    assert fx_step.end == eur.start
+    assert eur.end == total.end == report.eur
+    assert [s.delta * report.initial for s in (usd, local, fx_step, eur, total)] == [8, 8, 19, -3, 24]
     assert local.is_total and total.is_total and not fx_step.is_total
 
 
@@ -224,10 +231,11 @@ def test_waterfall_includes_cash_income_and_negative_totals():
     start = flex.book(START, statement(START))
     end = flex.book(END, statement(END, price=8, rate="0.7", cash=51))
     report = calculate(start, end, [Flow("EUR", D(1))], INDEX)
-    stock, cash, local, fx, total = waterfall(report)
-    assert cash.label == "Liquidités" and cash.start == stock.end
-    assert cash.end == local.end == fx.start == report.fixed
-    assert total.end == fx.end == report.eur
+    stock, local, fx, cash, total = waterfall(report)
+    assert cash.label == "Liquidités" and cash.start == fx.end
+    assert stock.end == local.end == fx.start
+    assert local.end + cash.delta == pytest.approx(report.fixed)
+    assert total.end == pytest.approx(cash.end) == report.eur
     assert total.end < local.end < total.start == local.start == 0
     assert render(report).mode == "RGB"
 
@@ -242,3 +250,106 @@ def test_display_rounds_percentages_only_after_computing_steps():
     flat = calculate(book, replace(book, day=END), [], INDEX)
     assert all(step.delta == 0 for step in waterfall(flat))
     assert render(flat).mode == "RGB"
+
+
+def test_sxr8_eur_listing_measured_in_usd_at_fills_and_bounds():
+    from app.closing_report.image import waterfall
+
+    t1, t2 = period.midnight(START), period.midnight(END)
+    t = t1.replace(hour=9)
+    # Buy at EUR 50 = USD 100, pay EUR 1 = USD 2. At T2, EUR 55 = USD 110.
+    start = Book(START, {}, {"EUR": D(100)}, {"EUR": D(1), "USD": D("0.8")})
+    end = Book(
+        END, {"fund": Position("SXR8", "EUR", D(1), D(55))}, {"EUR": D(49)}, {"EUR": D(1), "USD": D("0.5")}
+    )
+    trades = flex.execution("STK", "SXR8", "EUR", "fund", D(1), D(-50), D(-1), "EUR", at=t)
+    with pytest.raises(ValueError, match="exécution"):
+        calculate(start, end, trades, INDEX, t1=t1, t2=t2)
+    r = calculate(start, end, trades, INDEX, t1=t1, t2=t2, rates={t: D("0.5")})
+    assert r.rows[0].local_return == D("0.08") and r.rows[0].eur_return == D("0.08")
+    assert r.fixed_usd_gain == 8
+    fund, subtotal, change, total = waterfall(r)
+    assert fund.currency == "USD" and fund.delta == D(8) / 125
+    assert subtotal.end == change.start and change.delta == -D("0.024")
+    assert total.end == change.end == D("0.04")
+    # Same EUR ledger, a different purchase-time exchange rate only changes attribution.
+    other = calculate(start, end, trades, INDEX, t1=t1, t2=t2, rates={t: D(1)})
+    assert other.fixed_usd_gain == 59 and other.eur == r.eur
+
+
+def test_sp500_held_through_period_is_not_converted_twice():
+    start = Book(
+        START,
+        {"fund": Position("ALT", "EUR", D(1), D(80), "IE00B5BMR087")},
+        {"EUR": D(20)},
+        {"EUR": D(1), "USD": D("0.8")},
+    )
+    end = Book(
+        END,
+        {"fund": Position("ALT", "EUR", D(1), D(90), "IE00B5BMR087")},
+        {"EUR": D(20)},
+        {"EUR": D(1), "USD": D("0.9")},
+    )
+    r = calculate(start, end, [], INDEX)
+    assert r.rows[0].currency == "USD" and r.rows[0].local_return == 0
+    assert r.fixed == 0 and r.change == r.eur == D("0.1")
+
+
+def test_week_with_intra_period_round_trip_and_exact_time_boundaries():
+    t1, t2 = period.boundary("2025-03-24"), period.boundary("2025-03-31")
+    assert t2.timestamp() - t1.timestamp() == 167 * 3600
+    assert period.boundary("2025-03-30T22:00:00Z") == t2
+    for invalid in ("2025-03-31T12:00:00+02:00", "2025-03-31T00:00:00"):
+        with pytest.raises(ValueError):
+            period.boundary(invalid)
+    start = Book(t1.date(), {}, {"EUR": D(100)}, {"EUR": D(1), "USD": D("0.8")})
+    end = replace(start, day=t2.date(), cash={"EUR": D(110)})
+    buy = flex.execution("STK", "EURF", "EUR", "x", D(1), D(-50), D(0), "EUR", at=t1)
+    sell = flex.execution("STK", "EURF", "EUR", "x", D(-1), D(60), D(0), "EUR", at=t2 - period.DAY)
+    r = calculate(start, end, buy + sell, INDEX, t1=t1, t2=t2)
+    assert r.rows[0].local_return == D("0.2") and r.eur == D("0.1")
+    with pytest.raises(ValueError, match="dehors"):
+        calculate(start, end, [*buy, replace(sell[0], at=t2)], INDEX, t1=t1, t2=t2)
+    with pytest.raises(ValueError, match="supérieure"):
+        calculate(
+            start, end, [replace(buy[0], at=t2 - period.DAY), replace(sell[0], at=t1)], INDEX, t1=t1, t2=t2
+        )
+
+
+def test_period_uses_same_bounds_and_carries_after_midnight_income(monkeypatch, offline):
+    # A payment on Friday's NY statement reaches Paris on Saturday.
+    t1 = period.boundary("2025-03-08")
+    t2 = period.boundary("2025-03-11")
+    ET.SubElement(
+        offline[START].find("CashTransactions"),
+        "CashTransaction",
+        type="Broker Interest Received",
+        currency="EUR",
+        amount="2",
+        dateTime="2025-03-07T20:00:00-05:00",
+    )
+    seen = []
+
+    def index(a, b):
+        seen.append((a, b))
+        return INDEX
+
+    def rates(times):
+        assert times == {t1, t2}
+        return {t1: D("0.8"), t2: D("0.9")}
+
+    monkeypatch.setattr(market, "sp500_at", index)
+    monkeypatch.setattr(period.fx, "eur_per_usd", rates)
+    r = period.build(t1, t2, MORNING)
+    assert seen == [(t1, t2)]
+    assert r.initial == 88 and r.final == D("99.5") and r.cash.gain == 2
+    with pytest.raises(ValueError, match="futures"):
+        period.build(t1, t2 + period.DAY, MORNING)
+
+
+def test_month_requires_intermediate_statements(offline):
+    t1 = period.boundary("2025-03-08")
+    t2 = period.boundary("2025-04-08")
+    offline[t2.date() - period.DAY] = statement(t2.date() - period.DAY)
+    with pytest.raises(flex.PendingStatement, match="intermédiaire"):
+        period.build(t1, t2, t2)

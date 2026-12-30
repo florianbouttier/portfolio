@@ -4,9 +4,13 @@ Sur mon Mac, génère mon bilan privé du CTO en une seule image. Utilise le pro
 Python d’AlphaRank pour tous les calculs, le calendrier et le rendu. Garde les
 liquidités et toutes les lignes, y compris les achats et ventes du jour. Compare
 le CTO au S&P 500 hors dividendes en euros et en dollars à change constant.
-Conserve le graphique en cascade du générateur avec les titres en abscisse,
-la performance dans la devise de cotation et la contribution en points à
-une décimale. Garde le sous-total local, le change et le total en euros.
+Le bilan journalier va de minuit à minuit à Paris. Conserve le waterfall
+du générateur dans cet ordre. Affiche d’abord les actions américaines puis
+l’ETF S&P 500 en dollars, leur sous-total, le change vers l’euro, l’ETF Europe
+en euros et le total en euros. Garde le rendement par ligne et la contribution
+au CTO à une décimale. Pour une semaine ou un mois demandé, utilise la même
+commande avec `--t1 AAAA-MM-JJ --t2 AAAA-MM-JJ` à la place du mode. T1 est
+incluse et T2 exclue. Utilise le premier jour de la période suivante pour T2.
 
 **Le soir**, lance la commande suivante 30 minutes après la clôture du NYSE.
 Si ton calendrier ne gère que les heures fixes, lance-la à 13 h 30 et à 16 h 30
@@ -18,7 +22,7 @@ cd /Users/florianbouttier/portfolio/backend && ../.venv/bin/python -m app.closin
 ```
 
 **Le lendemain matin**, du mardi au samedi à 7 h 15, fuseau Europe/Paris,
-recalcule la séance de la veille avec les relevés définitifs IBKR Flex.
+recalcule la veille de minuit à minuit avec les relevés IBKR Flex et les taux de change horodatés. L’estimation du soir s’arrête à l’heure de capture, avant minuit.
 
 ```sh
 cd /Users/florianbouttier/portfolio/backend && ../.venv/bin/python -m app.closing_report --mode matin

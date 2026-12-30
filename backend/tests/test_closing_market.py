@@ -1,7 +1,7 @@
 """Calendar and market-data controls. No network or account access."""
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 
@@ -34,12 +34,11 @@ def test_early_close_holiday_and_weekend():
         market.sessions(None, before.replace(tzinfo=None))
 
 
-def simulated_feed(monkeypatch, **overrides):
+def simulated_feed(monkeypatch, *, days=(START, END), **overrides):
     result = {
         "meta": {"currency": "USD", "symbol": "^GSPC", "instrumentType": "INDEX", "dataGranularity": "1d"},
         "timestamp": [
-            int(datetime(d.year, d.month, d.day, 9, 30, tzinfo=market.NEW_YORK).timestamp())
-            for d in (START, END)
+            int(datetime(d.year, d.month, d.day, 9, 30, tzinfo=market.NEW_YORK).timestamp()) for d in days
         ],
         "indicators": {"quote": [{"close": [100.1399999, 101]}], "adjclose": [{"adjclose": [10, 20]}]},
     }
@@ -51,6 +50,65 @@ def simulated_feed(monkeypatch, **overrides):
 
     monkeypatch.setattr(market, "urlopen", fake_open)
     return result
+
+
+@pytest.mark.parametrize(
+    ("t1", "t2", "first", "last"),
+    [
+        ("2025-03-08T00:00+01:00", "2025-03-15T00:00+01:00", START, date(2025, 3, 14)),
+        ("2025-03-01T00:00+01:00", "2025-04-01T00:00+02:00", date(2025, 2, 28), date(2025, 3, 31)),
+    ],
+)
+def test_week_and_month_at_paris_midnight(monkeypatch, t1, t2, first, last):
+    # No NYSE holiday in this interval. Both New York and Paris change clocks in March.
+    days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+    days = [day for day in days if day.weekday() < 5]
+    feed = simulated_feed(monkeypatch, days=days)
+    feed["indicators"]["quote"][0]["close"] = [100] + [104] * (len(days) - 2) + [105]
+    times = datetime.fromisoformat(t1), datetime.fromisoformat(t2)
+    assert market.sp500_at(*times) == (Decimal("100.00"), Decimal("105.00"))
+    del feed["timestamp"][1]
+    del feed["indicators"]["quote"][0]["close"][1]
+    with pytest.raises(ValueError):
+        market.sp500_at(*times)
+
+
+def test_holiday_and_early_close_do_not_look_ahead(monkeypatch):
+    wednesday, friday = date(2025, 11, 26), date(2025, 11, 28)
+    holiday = datetime.fromisoformat("2025-11-27T21:00:00Z")
+    close = datetime.fromisoformat("2025-11-28T13:00:00-05:00")
+    feed = simulated_feed(monkeypatch, days=[wednesday])
+    feed["indicators"]["quote"][0]["close"] = [102.50]
+    assert market.sp500_at(holiday, close - timedelta(seconds=1)) == (Decimal("102.50"),) * 2
+    simulated_feed(monkeypatch, days=[wednesday, friday])
+    assert market.sp500_at(holiday, close) == (Decimal("100.14"), Decimal("101.00"))
+
+
+def test_reject_naive_and_out_of_order_timestamps(monkeypatch):
+    simulated_feed(monkeypatch)
+    start, end = market.close_time(START), market.close_time(END)
+    for pair in (
+        (end, start),
+        (start, start),
+        (start.replace(tzinfo=None), end),
+        (start, end.replace(tzinfo=None)),
+    ):
+        with pytest.raises(ValueError):
+            market.sp500_at(*pair)
+
+
+def test_future_window_cannot_turn_a_live_quote_into_a_close(monkeypatch):
+    start, end = market.close_time(START), market.close_time(END)
+
+    class BeforeClose(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return end.astimezone(tz) - timedelta(seconds=1)
+
+    simulated_feed(monkeypatch)
+    monkeypatch.setattr(market, "datetime", BeforeClose)
+    with pytest.raises(ValueError, match="pas encore"):
+        market.sp500_at(start, end)
 
 
 def test_price_index_only_and_adjacent_sessions(monkeypatch):
