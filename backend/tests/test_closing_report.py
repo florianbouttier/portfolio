@@ -188,3 +188,57 @@ def test_only_one_evening_window(when, expected, capsys, monkeypatch):
     monkeypatch.setattr(cli, "build", lambda *args: pytest.fail("No account access expected"))
     assert cli.main(["--mode", "soir"], now=datetime.fromisoformat(when)) == 0
     assert capsys.readouterr().out.strip() == expected
+
+
+def test_waterfall_separates_listing_performance_from_cash_and_currency_translation():
+    from app.closing_report.image import waterfall
+
+    fx = {"EUR": D(1), "USD": D("0.8")}
+    start = Book(START, {"a": Position("AAA", "USD", D(10), D(100))}, {"USD": D(100)}, fx)
+    end = Book(
+        END,
+        {
+            "a": Position("AAA", "USD", D(10), D(110)),
+            "b": Position("BBB", "EUR", D(4), D(38)),
+        },
+        {"USD": D(50), "EUR": D(2)},
+        {**fx, "USD": D("0.9")},
+    )
+    flows = flex.execution("CASH", "EUR.USD", "USD", None, D(43), D(-50), D(0), "USD")
+    flows += flex.execution("STK", "BBB", "EUR", "b", D(4), D(-40), D(-1), "EUR")
+    report = calculate(start, end, flows, INDEX)
+    usd, eur, local, fx_step, total = waterfall(report)
+    assert (usd.label, usd.currency, usd.local_return) == ("AAA", "USD", D("0.1"))
+    assert (eur.label, eur.currency, eur.local_return) == ("BBB", "EUR", -D(3) / 40)
+    assert usd.start == local.start == total.start == 0
+    assert usd.end == eur.start
+    assert eur.end == local.end == fx_step.start
+    assert fx_step.end == total.end == report.eur
+    assert [s.delta * report.initial for s in (usd, eur, local, fx_step, total)] == [8, -3, 5, 19, 24]
+    assert local.is_total and total.is_total and not fx_step.is_total
+
+
+def test_waterfall_includes_cash_income_and_negative_totals():
+    from app.closing_report.image import render, waterfall
+
+    start = flex.book(START, statement(START))
+    end = flex.book(END, statement(END, price=8, rate="0.7", cash=51))
+    report = calculate(start, end, [Flow("EUR", D(1))], INDEX)
+    stock, cash, local, fx, total = waterfall(report)
+    assert cash.label == "Liquidités" and cash.start == stock.end
+    assert cash.end == local.end == fx.start == report.fixed
+    assert total.end == fx.end == report.eur
+    assert total.end < local.end < total.start == local.start == 0
+    assert render(report).mode == "RGB"
+
+
+def test_display_rounds_percentages_only_after_computing_steps():
+    from app.closing_report.image import pct, render, waterfall
+
+    assert pct(D("0.0065"), 1) == "+0,7 %"
+    assert pct(D("-0.0005"), 1) == "−0,1 %"
+    assert pct(D("-0.0004"), 1) == "0,0 %"
+    book = flex.book(START, statement(START))
+    flat = calculate(book, replace(book, day=END), [], INDEX)
+    assert all(step.delta == 0 for step in waterfall(flat))
+    assert render(flat).mode == "RGB"

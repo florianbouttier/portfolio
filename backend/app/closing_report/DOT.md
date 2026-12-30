@@ -4,6 +4,9 @@ Sur mon Mac, génère mon bilan privé du CTO en une seule image. Utilise le pro
 Python d’AlphaRank pour tous les calculs, le calendrier et le rendu. Garde les
 liquidités et toutes les lignes, y compris les achats et ventes du jour. Compare
 le CTO au S&P 500 hors dividendes en euros et en dollars à change constant.
+Conserve le graphique en cascade du générateur avec les titres en abscisse,
+la performance dans la devise de cotation et la contribution en points à
+une décimale. Garde le sous-total local, le change et le total en euros.
 
 **Le soir**, lance la commande suivante 30 minutes après la clôture du NYSE.
 Si ton calendrier ne gère que les heures fixes, lance-la à 13 h 30 et à 16 h 30

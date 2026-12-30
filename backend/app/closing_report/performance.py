@@ -55,6 +55,7 @@ class Flow:
 @dataclass(frozen=True)
 class Row:
     symbol: str
+    currency: str | None  # Trading currency. Cash can span several currencies.
     initial_weight: D
     final_weight: D
     local_return: D | None
@@ -149,6 +150,7 @@ def calculate(
         rows.append(
             Row(
                 p.symbol,
+                code,
                 v0 / initial,
                 v1 / final,
                 fixed / capital,
@@ -166,6 +168,7 @@ def calculate(
     cash_fixed = sum(f.amount * start.fx[f.currency] for f in by_contract[None] if not f.conversion)
     cash = Row(
         "Liquidités",
+        None,
         cash0 / initial,
         cash1 / final,
         None,

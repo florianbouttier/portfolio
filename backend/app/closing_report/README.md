@@ -60,8 +60,46 @@ invalide, d’indice indisponible ou d’échec de rapprochement.
   lecture en USD constants, les taux restent ceux du départ, les deux jambes
   des conversions sont neutralisées et les frais restent imputés. L’indice en
   euros inclut le même mouvement du dollar que le portefeuille.
-- `image.py` classe les lignes par gain en euros et arrondit après calcul
-  des totaux. Les barres représentent la contribution en euros autour de zéro.
+- `image.py` reprend le graphique en cascade de Today Focus. Les titres sont
+  ordonnés par impact absolu en euros. Chaque barre ajoute la contribution à
+  change constant. Elle affiche la performance en devise de cotation en %
+  et la contribution en points. Les petites barres gardent leur hauteur
+  exacte et leurs chiffres sont décalés vers l’extérieur. Les gains sous
+  chaque titre sont en euros au taux initial. La ligne des liquidités apparaît
+  pour un revenu ou des frais hors change. Leur change reste dans « Change ».
+  Les totaux et les écarts sont calculés avant arrondi à une décimale.
+
+### Comment lire les devises
+
+On note `q0` et `q1` la valeur en euros d’une unité de devise aux deux
+clôtures. Pour l’euro ces taux valent 1. Pour le dollar il s’agit d’euros
+par dollar, l’inverse du nombre de dollars par euro.
+
+1. **Local** additionne les gains de chaque ligne dans sa devise de cotation,
+   convertis en euros à `q0`. Sur une ligne achetée pendant la séance,
+   on part du prix payé, commissions déduites du gain. La performance est
+   calculée sur le capital de la ligne. La contribution utilise le capital
+   initial du compte entier. Le gain en USD constants est le résultat local
+   en euros divisé par `q0_USD`.
+2. **Change** est la différence entre résultat en euros et résultat local.
+   Elle inclut la revalorisation des positions et des liquidités en devises,
+   ainsi que la différence entre le cours exécuté sur les conversions et le
+   cours final. Les deux montants échangés entre devises restent internes au
+   CTO. Leurs commissions sont des frais. On peut contrôler le change en
+   additionnant, pour chaque devise, le solde de départ en espèces et les
+   titres de fin de journée augmentés de leurs flux signés, multipliés par
+   `q1 - q0`. Ajouter les autres flux hors conversions multipliés par
+   `q1 - q0` puis les deux jambes des conversions valorisées à `q1`.
+3. **Total** mesure la variation du compte en euros. Pour obtenir le rendement
+   en dollars courants, utiliser `(valeur1_EUR / q1_USD) / (valeur0_EUR / q0_USD) - 1`.
+   C’est une autre mesure que le rendement à taux fixes. L’indice de prix
+   S&P 500 est lu en USD puis converti en euros via
+   `(indice1 / indice0) × (q1_USD / q0_USD) - 1`.
+
+La devise de cotation indique comment valoriser la ligne chez le courtier.
+Un ETF coté en euros peut détenir des titres étrangers. Leurs effets de change
+restent alors dans le cours en euros, y compris dans « Local ». Le programme
+ne tente pas de décomposer les devises des actifs internes aux fonds.
 
 Le programme vérifie les quantités, les mouvements de trésorerie par devise,
 les poids et la somme des gains à un demi-centime près. Il bloque notamment les
