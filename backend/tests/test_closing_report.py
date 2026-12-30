@@ -1,7 +1,7 @@
 """Offline close-to-close checks with fictitious books only."""
 
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal as D
 from xml.etree import ElementTree as ET
 
@@ -353,3 +353,55 @@ def test_month_requires_intermediate_statements(offline):
     offline[t2.date() - period.DAY] = statement(t2.date() - period.DAY)
     with pytest.raises(flex.PendingStatement, match="intermédiaire"):
         period.build(t1, t2, t2)
+
+
+def test_zero_cash_return_and_full_nav_dilution_on_late_purchase():
+    t1 = period.boundary("2025-03-10")
+    t2 = period.boundary("2025-03-11")
+    rates = {"EUR": D(1), "USD": D("0.8")}
+    opening = Book(START, {}, {"USD": D(1000)}, rates)
+    final = Book(END, {"a": Position("AAA", "USD", D(2), D(220))}, {"USD": D(800)}, rates)
+    buy = flex.execution("STK", "AAA", "USD", "a", D(2), D(-200), D(0), "USD", at=t1.replace(hour=20))
+    r = calculate(opening, final, buy, INDEX, t1=t1, t2=t2)
+    assert r.cash.local_return == r.cash.fixed_contribution == r.usd_cash.income == 0
+    assert (r.usd_cash.opening_weight, r.usd_cash.closing_weight) == (1, D(800) / 1020)
+    assert r.rows[0].local_return == D("0.10")
+    assert r.fixed == r.eur == D("0.02") and r.fixed_usd_gain == 20
+    # Delaying purchases when the fill price does not change never prorates P&L.
+    later = [replace(buy[0], at=t2 - timedelta(seconds=1))]
+    assert calculate(opening, final, later, INDEX, t1=t1, t2=t2) == r
+
+
+def test_cash_only_moves_with_fx_and_paid_income_is_explicit():
+    opening = Book(START, {}, {"USD": D(200)}, {"EUR": D(1), "USD": D("0.8")})
+    final = replace(opening, day=END, fx={"EUR": D(1), "USD": D("0.9")})
+    flat = calculate(opening, final, [], INDEX)
+    assert flat.cash.local_return == flat.fixed == flat.fixed_usd_gain == 0
+    assert flat.change == flat.eur == D("0.125")
+    paid = calculate(opening, replace(final, cash={"USD": D(201)}), [Flow("USD", D(1))], INDEX)
+    assert paid.usd_cash.income == paid.fixed_usd_gain == 1
+    assert paid.fixed == D("0.005")
+
+
+@pytest.mark.parametrize("end_date", ["2025-01-08", "2025-02-01", "2025-07-01", "2026-01-01"])
+def test_periods_replay_identically_at_different_run_dates(end_date, monkeypatch):
+    t1, t2 = period.boundary("2025-01-01"), period.boundary(end_date)
+
+    def statements(begin, end):
+        days = {}
+        day = begin
+        while day <= end:
+            if day.weekday() < 5:
+                days[day] = statement(day, price=11 if day == end else 10)
+            day += period.DAY
+        return days
+
+    monkeypatch.setattr(flex, "statements", statements)
+    monkeypatch.setattr(market, "sp500_at", lambda a, b: INDEX)
+    monkeypatch.setattr(period.fx, "eur_per_usd", lambda instants: {i: D("0.8") for i in instants})
+    now = period.build(t1, t2, t2)
+    later = period.build(t1, t2, t2 + period.DAY * 730)
+    assert now == later and now.t1 == t1 and now.t2 == t2
+    assert now.fixed_usd_gain == 5 and now.eur == D(4) / 90
+    with pytest.raises(ValueError, match="futures"):
+        period.build(t1, t2, t2 - timedelta(seconds=1))

@@ -61,8 +61,6 @@ def sp500_at(t1: datetime, t2: datetime) -> tuple[Decimal, Decimal]:
 
 def _sp500_range(start: date, end: date) -> tuple[Decimal, Decimal]:
     """Use daily price-index closes only. Reject missing sessions and provisional live bars."""
-    if close_time(end) > datetime.now(UTC):
-        raise ValueError("La clôture du S&P 500 n’a pas encore eu lieu.")
     expected = xcals.get_calendar("XNYS").sessions_in_range(start, end).date.tolist()
     first = datetime.combine(start, time.min, NEW_YORK)
     until = datetime.combine(end + timedelta(days=1), time.min, NEW_YORK)

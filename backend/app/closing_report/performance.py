@@ -75,6 +75,15 @@ class Row:
 
 
 @dataclass(frozen=True)
+class UsdCash:
+    opening: D
+    closing: D
+    opening_weight: D
+    closing_weight: D
+    income: D  # Signed credits and fees, excluding trades and currency conversions.
+
+
+@dataclass(frozen=True)
 class Report:
     start: date
     end: date
@@ -87,6 +96,7 @@ class Report:
     index_usd: D
     rows: list[Row]
     cash: Row
+    usd_cash: UsdCash | None
     provisional: bool
     opening_rate: D
     closing_rate: D
@@ -224,12 +234,22 @@ def calculate(
     cash_gain += sum(f.amount * end.fx[f.currency] for f in by_contract[None])
     cash_fixed = sum(f.amount * start.fx[f.currency] for f in by_contract[None] if not f.conversion)
     cash_currencies = {f.currency for f in by_contract[None] if not f.conversion}
+    usd_cash = None
+    if "USD" in start.cash or "USD" in end.cash:
+        opening, closing = start.cash.get("USD", ZERO), end.cash.get("USD", ZERO)
+        usd_cash = UsdCash(
+            opening,
+            closing,
+            opening * q0_usd / initial,
+            closing * q1_usd / final,
+            sum((f.amount for f in by_contract[None] if f.currency == "USD" and not f.conversion), ZERO),
+        )
     cash = Row(
         "Liquidités",
         "USD" if cash_currencies == {"USD"} else "EUR",
         cash0 / initial,
         cash1 / final,
-        None,
+        ZERO if not cash_currencies and (cash0 or cash1) else None,
         None,
         cash_gain,
         cash_gain / initial,
@@ -269,6 +289,7 @@ def calculate(
         growth - 1,
         sorted(rows, key=lambda x: -x.gain),
         cash,
+        usd_cash,
         provisional,
         q0_usd,
         q1_usd,

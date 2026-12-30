@@ -92,7 +92,9 @@ def render(report: Report) -> Image.Image:
     right = width - pad
     pitch = (right - left) / len(steps)
     bar_width = min(228, round(pitch * 0.88))
-    im = Image.new("RGB", (width, 1790), WHITE)
+    cash = r.usd_cash
+    cash_height = 152 if cash and (cash.opening or cash.closing or cash.income) else 0
+    im = Image.new("RGB", (width, 1790 + cash_height), WHITE)
     draw = ImageDraw.Draw(im)
 
     def label(x, y, value, size=34, color=INK, bold=False, align="l", limit=None, halo=None):
@@ -243,6 +245,38 @@ def render(report: Report) -> Image.Image:
         )
 
     rule(1632)
+    if cash_height:
+        draw.rectangle((0, 1634, width, 1632 + cash_height), fill=MIST)
+        label(pad, 1708, "Liquidités USD", 49, INK, True, limit=width * 0.17)
+        for x, title, amount, weight in (
+            (width * 0.21, "Début", cash.opening, cash.opening_weight),
+            (width * 0.48, "Fin", cash.closing, cash.closing_weight),
+        ):
+            label(x, 1672, title, 33, SLATE)
+            label(
+                x,
+                1732,
+                number(amount, 0, False) + " $   ·   " + pct(weight, 1, False),
+                46,
+                INK,
+                True,
+                limit=width * 0.25,
+            )
+        if cash.income:
+            label(width * 0.75, 1672, "Revenus et frais nets", 33, SLATE)
+            label(
+                width * 0.75,
+                1732,
+                number(cash.income) + " $",
+                46,
+                sign(cash.income),
+                True,
+                limit=width * 0.22,
+            )
+        else:
+            label(width * 0.75, 1672, "Rendement et contribution en USD", 33, SLATE, limit=width * 0.22)
+            label(width * 0.75, 1732, "0,0 %   ·   0,0 pt", 46, INK, True)
+        rule(1632 + cash_height)
     source = (
         "IBKR MCP · estimation après clôture" if r.provisional else "IBKR Flex · derniers cours de clôture"
     )
@@ -251,7 +285,7 @@ def render(report: Report) -> Image.Image:
         note += " L’ETF S&P 500 est valorisé en USD aux bornes et à chaque opération."
     label(
         pad,
-        1682,
+        1682 + cash_height,
         note,
         38,
         SLATE,
@@ -259,7 +293,7 @@ def render(report: Report) -> Image.Image:
     )
     label(
         pad,
-        1740,
+        1740 + cash_height,
         f"{source}    /    1 $ = {number(r.opening_rate, 5, False)} € puis {number(r.closing_rate, 5, False)} €    /    S&P 500 hors dividendes    /    Calculs avant arrondi",
         35,
         SLATE,

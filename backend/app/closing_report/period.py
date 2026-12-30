@@ -58,6 +58,8 @@ def build(t1: datetime, t2: datetime, now: datetime, capture: dict | None = None
     evening = t2.time() != time.min
     if evening and t1.date() != t2.date():
         raise ValueError("Estimation du soir hors séance.")
+    if capture is not None and (not evening or datetime.fromisoformat(capture["observed_at"]) != t2):
+        raise ValueError("L’heure de capture doit correspondre à T2.")
     start = prior_statement(t1.date())
     end = t2.date() if evening else prior_statement(t2.date())
     days = flex.statements(start, end)
@@ -76,7 +78,6 @@ def build(t1: datetime, t2: datetime, now: datetime, capture: dict | None = None
         from .broker import snapshot
 
         closing, flows = snapshot(capture, opening, end, now, since=t1)
-        t2 = datetime.fromisoformat(capture["observed_at"]).astimezone(PARIS)
         flows = carry + flows
     else:
         if end not in days:

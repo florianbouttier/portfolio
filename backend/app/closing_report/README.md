@@ -24,6 +24,11 @@ cd backend
   du mois suivant comme fin. Les calculs utilisent directement les deux
   inventaires et tous les flux de la période. Additionner les rendements
   journaliers donnerait une base de contribution différente.
+- Pour un historique, l’horloge ne sert qu’à refuser une fin future ou à
+  choisir la veille en mode matin. À données identiques, avancer l’horloge
+  après T2 ne change ni les taux demandés ni le rapport. Le calendrier de
+  marché et les heures des opérations déterminent ce qui est connu aux bornes.
+  Le programme ne remplace jamais T2 par l’heure de capture.
 - `--mode matin` rapporte la veille civile à Paris. `--mode soir` prépare une
   estimation pendant l’heure qui suit la clôture américaine. Le passage du
   soir s’arrête à l’heure de capture réelle. Il ne peut pas anticiper minuit.
@@ -41,8 +46,9 @@ cd backend
 
 ## Sources et horodatages
 
-- `flex.py` lit les relevés journaliers du seul compte étiqueté CTO dans les
-  deux archives récentes utilisées par Today Focus. Les bornes utilisent les
+- `flex.py` cherche chaque date demandée dans les archives journalières du CTO,
+  en gardant la version la plus récente pour chaque date. Une correction par
+  IBKR peut donc modifier un historique. Les bornes utilisent les
   derniers cours de clôture IBKR disponibles et les soldes comptables en
   devise. Les jours de week-end reprennent l’inventaire du vendredi.
   Aucun cours de séance prolongée n’est supposé. Les taux récapitulatifs
@@ -55,9 +61,13 @@ cd backend
   dividendes disponible à chaque borne (Yahoo Finance, `^GSPC`, calendrier
   XNYS). `fx.py` inverse le cours `EURUSD=X` pour obtenir les euros par dollar.
   Chaque taux provient d’une bougie terminée au plus tard à l’instant demandé.
-  La priorité va à la minute, puis à 5 minutes et à l’heure si nécessaire.
-  Le report du taux du vendredi est limité à la fermeture hebdomadaire.
-  Un historique ancien peut ainsi être moins précis qu’un relevé récent.
+  À une heure ronde comme minuit, on lit la bougie horaire qui vient de
+  finir. Le report du taux du vendredi est limité à la fermeture hebdomadaire.
+  Entre deux heures rondes, on lit la dernière minute terminée. Les cours
+  publics à la minute utilisés sont mémorisés sous
+  `~/Library/Application Support/AlphaRank/market/EURUSD/` pour les futurs
+  recalculs, sans détail du compte. Si cette minute n’existe plus chez le
+  fournisseur ni localement, le bilan s’arrête sans changer de fréquence.
   Seuls les symboles publics et des intervalles de marché sont demandés.
 - `broker.py` lit le JSON du connecteur IBKR via `--mode soir --mcp-stdin`.
   La capture doit dater de moins de 15 minutes et suivre la clôture de moins
@@ -102,10 +112,17 @@ pourcentages et points à une décimale. Les gains sont en dollars avant la
 barre Change, en euros ensuite. Les petites barres gardent leur hauteur
 exacte avec leurs chiffres à proximité.
 
+La ligne des liquidités USD montre leurs montants et poids aux deux bornes.
+Un achat échange des espèces contre des titres. Seule la variation du titre
+depuis l’exécution entre dans le gain, frais déduits. Le cash non rémunéré
+reste dans le capital initial et contribue pour zéro en USD. Les intérêts et
+frais éventuels figurent séparément du change. Comparer le cash à un placement
+hypothétique dans l’indice est une simulation distincte du rendement comptable.
+
 Les contrôles portent sur les relevés intermédiaires, les quantités, les
 mouvements de trésorerie par devise, les poids et la somme des gains à un
 demi-centime près. Le module bloque notamment les apports et retraits,
-les opérations sur titres, les ventes à découvert, une exécution de titres
+une valeur initiale nulle, les opérations sur titres, les ventes à découvert, une exécution de titres
 après minuit nécessitant un autre inventaire et tout taux introuvable.
 Les tests utilisent uniquement des comptes synthétiques.
 

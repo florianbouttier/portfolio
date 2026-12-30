@@ -97,18 +97,17 @@ def test_reject_naive_and_out_of_order_timestamps(monkeypatch):
             market.sp500_at(*pair)
 
 
-def test_future_window_cannot_turn_a_live_quote_into_a_close(monkeypatch):
+def test_completed_session_selection_is_independent_of_machine_clock(monkeypatch):
     start, end = market.close_time(START), market.close_time(END)
 
     class BeforeClose(datetime):
         @classmethod
         def now(cls, tz=None):
-            return end.astimezone(tz) - timedelta(seconds=1)
+            pytest.fail("Historical sessions must only depend on supplied timestamps")
 
     simulated_feed(monkeypatch)
     monkeypatch.setattr(market, "datetime", BeforeClose)
-    with pytest.raises(ValueError, match="pas encore"):
-        market.sp500_at(start, end)
+    assert market.sp500_at(start, end) == (Decimal("100.14"), Decimal(101))
 
 
 def test_price_index_only_and_adjacent_sessions(monkeypatch):

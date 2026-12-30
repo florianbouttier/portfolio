@@ -1,10 +1,11 @@
 """Read-only adapter for the accepted daily Flex statements of a single CTO."""
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal as D
 from xml.etree import ElementTree as ET
 
-from app.services.focus_flex import _account_ids, _execution_time, _statements
+from app.core.config import settings
+from app.services.focus_flex import _account_ids, _execution_time
 
 from .performance import ZERO, Book, Flow, Position, number
 
@@ -13,12 +14,49 @@ class PendingStatement(ValueError):
     """The requested close is not available in the local archive."""
 
 
+def _statements(ids: set[str], needed: set[date]) -> dict[date, dict[str, ET.Element]]:
+    """Keep the newest daily statement for each requested date of the sole CTO."""
+    (owner,) = ids
+    missing = needed.copy()
+    result = {}
+    for path in sorted(settings.ibkr_dir.glob("flex_statement_*.xml"), reverse=True):
+        if not missing:
+            break
+        # persist_ibkr_sync names each archive by UTC collection time. An
+        # archive collected before every gap cannot contain those NY closes.
+        stamp = path.stem.removeprefix("flex_statement_")
+        if (
+            len(stamp) == 16
+            and stamp[8] == "T"
+            and stamp.endswith("Z")
+            and datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").date() < min(missing)
+        ):
+            continue
+        seen = set()
+        for statement in ET.parse(path).iter("FlexStatement"):
+            if statement.get("accountId") != owner:
+                continue
+            day = date.fromisoformat(statement.attrib["toDate"])
+            if day not in missing:
+                continue
+            if day in seen or date.fromisoformat(statement.attrib["fromDate"]) != day:
+                raise ValueError("Relevé Flex dupliqué ou non journalier.")
+            seen.add(day)
+            result[day] = {owner: statement}
+        # Only mark dates covered after checking the whole file for duplicates.
+        missing.difference_update(seen)
+    return result
+
+
 def statements(start: date, end: date) -> dict[date, ET.Element]:
     ids = _account_ids("CTO")
     if len(ids) != 1:
         raise ValueError("Il faut un seul compte CTO identifié.")
     owner = next(iter(ids))
-    days = _statements(ids, end)
+    if start > end:
+        raise ValueError("Dates des relevés inversées.")
+    dates = (start + timedelta(days=i) for i in range((end - start).days + 1))
+    days = _statements(ids, {d for d in dates if d.weekday() < 5 or d in (start, end)})
     if start not in days:
         raise PendingStatement(f"Relevé initial du {start} absent.")
     return {d: days[d][owner] for d in sorted(days) if start <= d <= end}
@@ -64,6 +102,8 @@ def book(day: date, statement: ET.Element) -> Book:
             raise ValueError("Solde dupliqué ou mal daté.")
         cash[ccy] = number(row.attrib["endingCash"])
     control = cash.pop("BASE_SUMMARY")
+    if not cash and not positions and control == ZERO:
+        raise ValueError("Valeur du compte nulle à la borne, rendement indéfini.")
     if not cash or abs(sum(x * rates[c] for c, x in cash.items()) - control) > D("0.02"):
         raise ValueError("Les soldes par devise divergent du récapitulatif Flex.")
     return Book(day, positions, cash, rates)

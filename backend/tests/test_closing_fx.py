@@ -16,11 +16,16 @@ MIDNIGHT = datetime(2026, 12, 29, tzinfo=PARIS)
 FILL = MIDNIGHT.replace(hour=9, minute=4, second=49)
 
 
+@pytest.fixture(autouse=True)
+def isolated_market_data(monkeypatch, tmp_path):
+    monkeypatch.setattr(fx, "QUOTES", tmp_path)
+
+
 def feed(monkeypatch, candles, **metadata):
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
-            return NOW.astimezone(tz)
+            pytest.fail("Historical FX must not read the wall clock")
 
     calls = []
 
@@ -54,41 +59,37 @@ def feed(monkeypatch, candles, **metadata):
     return calls
 
 
-def test_inverse_uses_only_complete_bars_and_groups_requests(monkeypatch):
+def test_inverse_fixed_resolution_and_completed_quotes(monkeypatch):
     calls = feed(
         monkeypatch,
         {
-            "1m": [
-                (MIDNIGHT - timedelta(minutes=1), 1.25),
-                (MIDNIGHT, 2),
-                (FILL.replace(minute=3, second=0), 1.6),
-                (FILL.replace(second=0), 1.5),
-            ]
+            "60m": [(MIDNIGHT - timedelta(hours=1), 1.25), (MIDNIGHT, 2)],
+            "1m": [(FILL.replace(minute=3, second=0), 1.6), (FILL.replace(second=0), 1.5)],
         },
     )
-    assert fx.eur_per_usd(iter([FILL, MIDNIGHT, FILL])) == {
-        MIDNIGHT: Decimal("0.8"),
-        FILL: Decimal("0.625"),
-    }
+    assert fx.eur_per_usd(iter([FILL, MIDNIGHT, FILL])) == {MIDNIGHT: Decimal("0.8"), FILL: Decimal("0.625")}
+    assert calls == ["60m", "1m"]
+
+
+def test_replay_does_not_substitute_a_coarser_fill_rate(monkeypatch):
+    calls = feed(monkeypatch, {"1m": [(FILL.replace(minute=3, second=0), 1.6)]})
+    assert fx.eur_per_usd([FILL])[FILL] == Decimal("0.625")
+    assert calls == ["1m"]
+    calls = feed(monkeypatch, {"60m": [(FILL.replace(hour=8, minute=0, second=0), 2)]})
+    assert fx.eur_per_usd([FILL])[FILL] == Decimal("0.625")
+    assert not calls
+    with pytest.raises(ValueError):
+        fx.eur_per_usd([FILL + timedelta(minutes=1)])
     assert calls == ["1m"]
 
 
-def test_historical_intervals_and_no_lookahead_on_retry(monkeypatch):
-    november = datetime(2026, 11, 18, tzinfo=PARIS)
-    june = datetime(2026, 6, 9, tzinfo=PARIS)
+def test_midnight_granularity_independent_of_archive_age(monkeypatch):
+    older = MIDNIGHT - timedelta(days=364)
     calls = feed(
-        monkeypatch,
-        {
-            "5m": [(november - timedelta(minutes=5), 1.25), (FILL.replace(minute=0, second=0), 2)],
-            "60m": [(june - timedelta(hours=1), 2), (FILL.replace(hour=8, minute=0, second=0), 1.6)],
-        },
+        monkeypatch, {"60m": [(older - timedelta(hours=1), 2), (MIDNIGHT - timedelta(hours=1), 1.25)]}
     )
-    assert fx.eur_per_usd([november, FILL, june]) == {
-        november: Decimal("0.8"),
-        FILL: Decimal("0.625"),
-        june: Decimal("0.5"),
-    }
-    assert calls == ["1m", "5m", "5m", "60m", "60m"]
+    assert fx.eur_per_usd([older, MIDNIGHT]) == {older: Decimal("0.5"), MIDNIGHT: Decimal("0.8")}
+    assert calls == ["60m", "60m"]
 
 
 @pytest.mark.parametrize("month,day", [(3, 30), (10, 26)])
@@ -106,11 +107,11 @@ def test_reject_invalid_or_stale_quote_for_any_requested_instant(monkeypatch, pr
     feed(
         monkeypatch,
         {
+            "60m": [(MIDNIGHT - timedelta(hours=1), 1.25)],
             "1m": [
-                (MIDNIGHT - timedelta(minutes=1), 1.25),
                 (FILL.replace(minute=2, second=0), 1.6),
                 (FILL.replace(minute=3, second=0), price),
-            ]
+            ],
         },
     )
     with pytest.raises(ValueError, match="invérifiable"):
@@ -127,7 +128,7 @@ def test_reject_invalid_or_stale_quote_for_any_requested_instant(monkeypatch, pr
     ],
 )
 def test_reject_wrong_market_data(monkeypatch, key, value):
-    feed(monkeypatch, {"1m": [(MIDNIGHT - timedelta(minutes=1), 1.25)]}, **{key: value})
+    feed(monkeypatch, {"60m": [(MIDNIGHT - timedelta(hours=1), 1.25)]}, **{key: value})
     with pytest.raises(ValueError):
         fx.eur_per_usd([MIDNIGHT])
 
@@ -135,7 +136,6 @@ def test_reject_wrong_market_data(monkeypatch, key, value):
 def test_invalid_or_empty_input_never_fetches(monkeypatch):
     calls = feed(monkeypatch, {})
     assert fx.eur_per_usd([]) == {}
-    for bad in [MIDNIGHT.replace(tzinfo=None), NOW + timedelta(seconds=1), NOW - timedelta(days=800)]:
-        with pytest.raises(ValueError):
-            fx.eur_per_usd([bad])
+    with pytest.raises(ValueError):
+        fx.eur_per_usd([MIDNIGHT.replace(tzinfo=None)])
     assert calls == []

@@ -75,8 +75,11 @@ def main(args: list[str] | None = None, *, now: datetime | None = None) -> int:
         else:
             day = options.date
         t1 = options.t1 or period.midnight(day)
-        t2 = options.t2 or (now if options.mode == "soir" else period.midnight(day + period.DAY))
         capture = json.load(sys.stdin, parse_float=Decimal) if options.mcp_stdin else None
+        if options.mode == "soir":
+            t2 = datetime.fromisoformat(capture["observed_at"]) if capture is not None else now
+        else:
+            t2 = options.t2 or period.midnight(day + period.DAY)
         report = period.build(t1, t2, now, capture)
         print(write_image(report, options.output_dir))
         return 0
