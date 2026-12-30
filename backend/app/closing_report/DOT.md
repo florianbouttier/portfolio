@@ -1,48 +1,69 @@
-# Prompt pour Dot
+# Routine privée AlphaRank pour Dot
 
-Sur mon Mac, génère mon bilan privé du CTO en une seule image. Utilise le programme
-Python d’AlphaRank pour tous les calculs, le calendrier et le rendu. Garde les
-liquidités et toutes les lignes, y compris les achats et ventes du jour. Compare
-le CTO au S&P 500 hors dividendes en euros et en dollars à change constant.
-Le bilan journalier va de minuit à minuit à Paris. Conserve le waterfall
-du générateur dans cet ordre. Affiche d’abord les actions américaines puis
-l’ETF S&P 500 en dollars, leur sous-total, le change vers l’euro, l’ETF Europe
-en euros et le total en euros. Garde le rendement par ligne et la contribution
-au CTO à une décimale. Pour une semaine ou un mois demandé, utilise la même
-commande avec `--t1 AAAA-MM-JJ --t2 AAAA-MM-JJ` à la place du mode. T1 est
-incluse et T2 exclue. Utilise le premier jour de la période suivante pour T2.
+Programme mes bilans du CTO sur le Mac qui héberge AlphaRank, dans notre
+conversation privée. Vérifie d’abord si cette routine existe déjà et évite
+les doublons. Utilise le générateur Python de `florianbouttier/portfolio`,
+branche `main`, dossier `backend/app/closing_report/`. Sur le Mac, exécute
+la copie locale avec ses données à jour. Ne change pas de branche sur le Mac.
+Si le Mac ou les relevés locaux sont inaccessibles, signale-le sans utiliser
+les anciens relevés de GitHub.
 
-**Le soir**, lance la commande suivante 30 minutes après la clôture du NYSE.
-Si ton calendrier ne gère que les heures fixes, lance-la à 13 h 30 et à 16 h 30
-du lundi au vendredi, fuseau America/New_York. Le programme ignore le créneau
-inutile, y compris les jours de clôture anticipée.
+## Le soir
 
-```sh
-cd /Users/florianbouttier/portfolio/backend && ../.venv/bin/python -m app.closing_report --mode soir
-```
-
-**Le lendemain matin**, du mardi au samedi à 7 h 15, fuseau Europe/Paris,
-recalcule la veille de minuit à minuit avec les relevés IBKR Flex et les taux de change horodatés. L’estimation du soir s’arrête à l’heure de capture, avant minuit.
+Du lundi au vendredi, lance la commande à la clôture régulière du NYSE,
+généralement à 16 h à New York, soit 22 h à Paris la plupart de l’année.
+Suis les changements d’heure américains et les séances écourtées.
+Si tu dois programmer des heures fixes, utilise 13 h et 16 h dans
+`America/New_York`. Le programme ignore le créneau inutile.
 
 ```sh
-cd /Users/florianbouttier/portfolio/backend && ../.venv/bin/python -m app.closing_report --mode matin
+cd "$HOME/portfolio/backend" && ../.venv/bin/python -m app.closing_report --mode soir
 ```
 
-- Si le programme répond `PAS_DE_SEANCE` ou `HORS_CRENEAU`, ne m’envoie rien.
-- Si le programme réussit avec un chemin PNG, affiche **uniquement cette image**
-  dans notre conversation privée, à sa résolution d’origine. Ne reprends jamais
-  une image d’une exécution antérieure.
-- Le soir uniquement, si le programme indique `FLEX_EN_ATTENTE` et que seul le
-  relevé final manque, vérifie que le connecteur IBKR correspond à mon CTO.
-  Lis `get_account_positions`, `get_account_balances` et
-  `get_account_trades(period="DAYS_7")`. Relance la commande du soir avec
-  `--mcp-stdin`. Transmets en entrée standard privée un objet JSON avec
-  `observed_at` (heure réelle du début de la capture au format ISO avec fuseau),
-  `positions`, `balances` et `trades` (les trois tableaux complets renvoyés par
-  IBKR). N’inscris aucune donnée dans les commandes, les fichiers ou les journaux.
-  L’image obtenue porte la mention « PROVISOIRE ».
-- Si le relevé manque le matin, si l’accès local ou la transmission privée est
-  impossible, ou si le contrôle échoue, indique en une phrase la séance et la
-  cause disponible. Ne complète aucun chiffre toi-même.
-- Reste en lecture seule. Aucun ordre, aucune modification du compte, aucun
-  déclenchement de synchronisation, aucune publication ou transmission à un tiers.
+- Jour — clôture américaine précédente à celle du jour.
+- Vendredi — ajoute la semaine depuis la clôture du vendredi précédent.
+  Si le vendredi est férié, prends la dernière séance de la semaine concernée.
+- Dernière séance du mois — ajoute le mois depuis la dernière clôture du mois précédent.
+
+## Le matin
+
+Lance la commande tous les jours à 7 h 15, fuseau `Europe/Paris`.
+Le programme sélectionne les échéances et ne produit rien les jours sans bilan.
+
+```sh
+cd "$HOME/portfolio/backend" && ../.venv/bin/python -m app.closing_report --mode matin
+```
+
+- Mardi à samedi — veille de 00 h à 00 h, heure de Paris.
+- Samedi — ajoute la semaine du samedi précédent à 00 h à ce samedi à 00 h.
+- Le 1er, week-end compris — ajoute le mois civil écoulé, du 1er au 1er à 00 h.
+
+## Calcul et livraison
+
+Laisse Python définir les deux bornes, calculer les rendements et tracer
+le waterfall. Conserve la comparaison au S&P 500 hors dividendes en euros
+et en dollars à change constant, les liquidités, les achats, les ventes,
+les frais, la performance de chaque ligne et sa contribution en points à
+une décimale. Garde l’ordre actions US, ETF S&P 500 en USD, sous-total US,
+change, ETF Europe en EUR et total en euros.
+
+- Si le programme répond `PAS_DE_SEANCE` ou `HORS_CRENEAU`, reste silencieux.
+- Le soir, si `FLEX_EN_ATTENTE` indique l’absence du **dernier** relevé,
+  utilise le connecteur IBKR du CTO en lecture seule. Note l’heure réelle
+  de début de capture au format ISO avec fuseau. Lis `get_account_positions`,
+  `get_account_balances` et `get_account_trades(period="DAYS_7")`. Relance
+  la commande du soir avec `--mcp-stdin`. Transmets sur l’entrée standard
+  privée un objet JSON avec `observed_at` et les trois tableaux complets
+  `positions`, `balances`, `trades`. En terminal interactif, attends
+  `MCP_PRET` puis envoie le JSON sur une seule ligne, suivi d’un saut de
+  ligne. Ne mets jamais le contenu dans les arguments, fichiers ou journaux.
+  L’image porte la mention « PROVISOIRE ». Le matin, utilise uniquement Flex.
+- Si les clôtures tardent, réessaie après 5 puis 15 minutes, dans l’heure
+  qui suit la séance, avec une capture fraîche de moins de 15 minutes.
+  L’heure d’envoi ne décale jamais la période. N’envoie rien deux fois.
+- Affiche uniquement les PNG produits par cette exécution, un par période
+  réussie dans l’ordre jour, semaine, mois. Conserve les images valides si
+  une autre période échoue. Pour chaque bilan manquant, signale la période
+  et la cause disponible en une phrase. Aucun chiffre inventé ni ancien PNG.
+- Aucune opération de compte, aucun ordre, aucune synchronisation forcée,
+  aucun changement du site, aucune publication ni transmission à un tiers.

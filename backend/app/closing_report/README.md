@@ -1,8 +1,21 @@
-# Bilan du CTO entre deux minuits
+# Bilan du CTO de clôture à clôture ou de minuit à minuit
 
-Le [prompt Dot](DOT.md) utilise le même générateur Python pour l’estimation
-du soir et le bilan du matin. Le rendu tient sur un seul PNG privé. Le module
-ne lance ni site, ni synchronisation, ni planification.
+Le [prompt Dot](DOT.md) programme deux passages sur le Mac. Le générateur
+produit un PNG privé par période, sans modifier le site ni déclencher la
+synchronisation IBKR. Le planificateur externe appelle les deux commandes.
+Le code sur GitHub seul ne donne pas accès aux relevés actuels du Mac.
+
+| Passage | Jour | Semaine | Mois |
+|---|---|---|---|
+| Clôture américaine | Clôture précédente → clôture du jour | Vendredi précédent → vendredi | Dernière clôture du mois précédent → dernière clôture du mois |
+| 7 h 15 à Paris | Mardi au samedi, 00 h la veille → 00 h du jour | Samedi précédent → samedi à 00 h | Le 1er, du 1er précédent au 1er à 00 h |
+
+`schedule.py` utilise le [calendrier du NYSE](https://www.nyse.com/trade/hours-calendars).
+Le soir, la dernière séance de la semaine remplace un vendredi férié, à
+chaque borne. Les séances écourtées et les décalages d’heure entre New York
+et Paris sont pris en compte. Le matin, le calendrier est civil, y compris
+les jours de semaine où seul un marché européen est ouvert. Le 1er du mois
+déclenche aussi un rapport le dimanche et le lundi. Les échéances se cumulent.
 
 ## Commandes
 
@@ -12,37 +25,38 @@ Exemples pour une journée, une semaine et un mois civil.
 
 ```sh
 cd backend
+../.venv/bin/python -m app.closing_report --mode soir
+../.venv/bin/python -m app.closing_report --mode matin
+../.venv/bin/python -m app.closing_report --mode soir --replay 2026-12-24
+../.venv/bin/python -m app.closing_report --t1 2026-12-24T19:00+01:00 --t2 2026-12-29T22:00+01:00
 ../.venv/bin/python -m app.closing_report --date 2025-03-10
 ../.venv/bin/python -m app.closing_report --t1 2025-03-24 --t2 2025-03-31
 ../.venv/bin/python -m app.closing_report --t1 2025-03-01T00:00:00+01:00 --t2 2025-04-01T00:00:00+02:00
 ```
 
-- `period.py` applique **[T1, T2[** à tous les mouvements. Une date signifie
-  minuit à Paris. Les horodatages ISO avec fuseau doivent correspondre à un
-  minuit parisien. `--date X` va du début de X au début du lendemain, même
-  si la journée compte 23 ou 25 heures. Pour un mois, prendre le premier jour
-  du mois suivant comme fin. Les calculs utilisent directement les deux
-  inventaires et tous les flux de la période. Additionner les rendements
-  journaliers donnerait une base de contribution différente.
-- Pour un historique, l’horloge ne sert qu’à refuser une fin future ou à
-  choisir la veille en mode matin. À données identiques, avancer l’horloge
-  après T2 ne change ni les taux demandés ni le rapport. Le calendrier de
-  marché et les heures des opérations déterminent ce qui est connu aux bornes.
-  Le programme ne remplace jamais T2 par l’heure de capture.
-- `--mode matin` rapporte la veille civile à Paris. `--mode soir` prépare une
-  estimation pendant l’heure qui suit la clôture américaine. Le passage du
-  soir s’arrête à l’heure de capture réelle. Il ne peut pas anticiper minuit.
-  Ces deux modes suivent le calendrier du NYSE. Les dates explicites peuvent
-  aussi couvrir un marché européen ouvert seul, un week-end ou un jour férié.
+- `period.py` exige deux clôtures américaines ou deux minuits parisiens.
+  Entre clôtures, les exécutions suivent **]T1, T2]**. L’enchère de T1 est
+  déjà dans l’inventaire initial et celle de T2 termine la période. Les
+  mouvements postérieurs à chaque clôture sont retirés des soldes et des
+  quantités avant valorisation. Entre minuits, la convention est **[T1, T2[**.
+  Une date sans heure vaut minuit à Paris, même les jours de 23 ou 25 heures.
+  Les rendements et contributions sont recalculés sur toute la période.
+- `--mode soir` s’exécute pendant l’heure qui suit la clôture officielle.
+  `--mode matin` utilise la date du passage à Paris. `--replay AAAA-MM-JJ`
+  rejoue les échéances de cette **date de passage** avec les archives Flex,
+  sans capture. Les deux modes refusent une borne future. L’heure de passage
+  ou de capture ne remplace jamais T2.
 - `__main__.py` écrit atomiquement le fichier dans
   `~/Library/Application Support/AlphaRank/reports/` ou le dossier privé
   hors dépôt donné par `--output-dir`. Seul le propriétaire peut le lire.
   Les périodes de plusieurs jours ont les deux dates dans le nom. Le suffixe
   `-provisoire` distingue les captures du soir.
-- Seul un code 0 **avec un chemin PNG** permet de diffuser le résultat.
-  `PAS_DE_SEANCE` et `HORS_CRENEAU` indiquent un passage sans image.
-  Le code 3 indique un relevé attendu et le code 2 un contrôle bloquant.
-  Ne jamais diffuser un ancien fichier en cas d’échec.
+- Seuls les chemins PNG écrits sur la sortie standard de cette exécution
+  sont livrables. Chaque période réussie imprime son chemin, y compris lors
+  d’une réussite partielle. `PAS_DE_SEANCE` et `HORS_CRENEAU` sont silencieux
+  côté utilisateur. Les erreurs sont sur la sortie d’erreur avec la période.
+  Code 3 pour des relevés manquants, 2 pour un contrôle bloquant, 0 sinon.
+  Ne jamais parcourir les anciens fichiers pour compléter un envoi.
 
 ## Sources et horodatages
 
@@ -74,7 +88,16 @@ cd backend
   d’une heure. Les valeurs des positions et des soldes peuvent différer de
   0,25 % par devise au maximum, avec un minimum de deux centimes de tolérance
   sur les titres. Les commissions sont supposées en devise de cotation dans
-  ce mode. Les cours provisoires peuvent inclure des variations après séance.
+  ce mode. Les relevés Flex ont priorité. Si seul le dernier manque, le
+  connecteur complète les opérations depuis la fin du dernier relevé. La
+  fenêtre de sept jours du connecteur ne limite donc pas le bilan mensuel.
+  Les prix en direct contrôlent la cohérence de la capture. Pour le calcul,
+  `market.stock_closes` reprend la clôture régulière de chaque titre à T2,
+  commune aux images du passage. SXR8 utilise Xetra et IMEU Amsterdam.
+  Toute place inconnue, tout cours manquant ou tout écart de trésorerie
+  non expliqué, par exemple un dividende absent du connecteur, bloque
+  la période concernée. Les cours et la capture doivent être disponibles
+  avant la fin du créneau du soir.
 
 ## Calcul et lecture du waterfall
 
