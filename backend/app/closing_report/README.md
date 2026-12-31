@@ -73,7 +73,13 @@ cd backend
   comptable. Les dividendes sont pris en compte à l’encaissement.
 - `market.py` utilise le dernier cours de clôture du S&P 500 de prix hors
   dividendes disponible à chaque borne (Yahoo Finance, `^GSPC`, calendrier
-  XNYS). `fx.py` inverse le cours `EURUSD=X` pour obtenir les euros par dollar.
+  XNYS). Pour les ETF d’Amsterdam, lorsque le calendrier XAMS termine la
+  séance du 24 ou du 31 décembre à 14 h 05, le [fixing Euronext](https://www.euronext.com/media/16687/download)
+  intervient entre 14 h 00 et 14 h 00 min 30 s, heure locale. Les échanges
+  suivants se font au prix fixé. Un dernier échange entre le début du fixing
+  et 14 h 05 doit confirmer le cours journalier non ajusté. La sélection des
+  séances terminées et les contrôles des autres places restent inchangés.
+- `fx.py` inverse le cours `EURUSD=X` pour obtenir les euros par dollar.
   Chaque taux provient d’une bougie terminée au plus tard à l’instant demandé.
   À une heure ronde comme minuit, on lit la bougie horaire qui vient de
   finir. Le report du taux du vendredi est limité à la fermeture hebdomadaire.

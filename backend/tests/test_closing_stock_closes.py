@@ -64,6 +64,53 @@ def test_last_completed_local_sessions_for_early_nyse_close(prices):
     }
 
 
+def amsterdam_feed(monkeypatch, day, clock, price, last):
+    result = feed("IMEU.AS", "EUR", "AMS", "Europe/Amsterdam", f"{day}T{clock}+01:00", price)
+    result["meta"]["regularMarketPrice"] = last
+    data = json.dumps({"chart": {"result": [result]}}).encode()
+    monkeypatch.setattr(market, "urlopen", lambda *a, **k: BytesIO(data))
+
+
+def test_amsterdam_etf_year_end_auction_is_the_close(monkeypatch):
+    # Euronext XAMS, 31 Dec 2026: Auction 14:00:06 CET, official Close 41.135.
+    day = date(2026, 12, 31)
+    amsterdam_feed(monkeypatch, day, "14:00:06", 41.1349983215332, 41.135)
+    assert market.stock_closes(day, {"IMEU": "EUR"})["IMEU"] == Decimal("41.135")
+
+
+@pytest.mark.parametrize("clock", ["14:00:00", "14:00:30", "14:04:59"])
+def test_amsterdam_half_day_accepts_fixing_and_trading_at_last(monkeypatch, clock):
+    day = date(2026, 12, 24)
+    amsterdam_feed(monkeypatch, day, clock, 41.075, 41.075)
+    assert market.stock_closes(day, {"IMEU": "EUR"}) == {"IMEU": Decimal("41.075")}
+
+
+@pytest.mark.parametrize(
+    "day, clock, price, last",
+    [
+        (31, "13:51:50", 41.235, 41.235),  # Actual last trade before the auction.
+        (31, "13:59:59", 41.135, 41.135),
+        (31, "14:00:06", 41.235, 41.135),  # Daily bar still shows the previous trade.
+        (31, "14:00:06", 41.135, None),
+        (30, "17:29:59", 41.25, 41.25),  # Ordinary Amsterdam session.
+    ],
+)
+def test_amsterdam_rejects_stale_or_unconfirmed_close(monkeypatch, day, clock, price, last):
+    session = date(2026, 12, day)
+    amsterdam_feed(monkeypatch, session, clock, price, last)
+    with pytest.raises(ValueError, match="Clôtures invérifiables"):
+        market.stock_closes(session, {"IMEU": "EUR"})
+
+
+@pytest.mark.parametrize("ticker, symbol, currency", [("TEST", "TEST", "USD"), ("SXR8.DE", "SXR8", "EUR")])
+def test_no_grace_period_on_other_venues(prices, ticker, symbol, currency):
+    series = prices[ticker]
+    series["meta"]["regularMarketTime"] -= 1
+    series["meta"]["regularMarketPrice"] = series["indicators"]["quote"][0]["close"][0]
+    with pytest.raises(ValueError, match="Clôtures invérifiables"):
+        market.stock_closes(EVE, {symbol: currency})
+
+
 @pytest.mark.parametrize(
     "key, value",
     [

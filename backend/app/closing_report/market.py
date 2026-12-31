@@ -107,6 +107,31 @@ def stock_closes(day: date, currencies: dict[str, str]) -> dict[str, Decimal]:
     return result
 
 
+def _confirmed_half_day_close(
+    calendar: str, end: datetime, trade: datetime, meta: dict, close: Decimal
+) -> Decimal:
+    """Validate a last trade timestamped before the scheduled session end."""
+    # Euronext Manual 4-01, XAMS ETFs, December half days (local time):
+    # 14:00:00–14:00:30 uncross, then trading at that same price until 14:05.
+    # https://www.euronext.com/media/16687/download
+    if not (
+        calendar == "XAMS"
+        and meta["exchangeName"] == "AMS"
+        and meta["instrumentType"] == "ETF"
+        and end.month == 12
+        and end.day in (24, 31)
+        and end.time() == time(14, 5)
+        and trade >= end.replace(minute=0)
+    ):
+        raise ValueError
+    # Yahoo encodes daily bars as binary32. Require agreement to its rounding
+    # precision before restoring the exchange price's decimal places.
+    last = _price(meta["regularMarketPrice"])
+    if abs(close - last) > last / (2**24):
+        raise ValueError
+    return close.quantize(last)
+
+
 def _daily_closes(
     ticker: str,
     currency: str,
@@ -141,16 +166,18 @@ def _daily_closes(
             meta["exchangeName"] not in venues or meta["exchangeTimezoneName"] != str(exchange.tz)
         ):
             raise ValueError
-        # A daily bar can already exist while the feed still shows intraday prices.
-        if (venues is not None or "regularMarketTime" in meta) and (
-            datetime.fromtimestamp(meta["regularMarketTime"], UTC) < exchange.session_close(expected[-1])
-        ):
-            raise ValueError
         days = [datetime.fromtimestamp(ts, exchange.tz).date() for ts in result["timestamp"]]
         (series,) = result["indicators"]["quote"]
         closes = series["close"]
         if days != expected or not isinstance(closes, list) or len(closes) != len(days):
             raise ValueError
-        return [_price(value) for value in closes]
+        prices = [_price(value) for value in closes]
+        # A daily bar can already exist while the feed still shows intraday prices.
+        if venues is not None or "regularMarketTime" in meta:
+            trade = datetime.fromtimestamp(meta["regularMarketTime"], exchange.tz)
+            end = exchange.session_close(expected[-1]).to_pydatetime().astimezone(exchange.tz)
+            if trade < end:
+                prices[-1] = _confirmed_half_day_close(calendar, end, trade, meta, prices[-1])
+        return prices
     except (OSError, InvalidOperation, KeyError, TypeError, ValueError, OverflowError, AttributeError):
         raise ValueError(f"Clôtures invérifiables du {expected[0]} au {expected[-1]}.") from None
