@@ -27,16 +27,25 @@ cd "$HOME/portfolio/backend" && ../.venv/bin/python -m app.closing_report --mode
 
 ## Le matin
 
-Lance la commande tous les jours à 7 h 15, fuseau `Europe/Paris`.
-Le programme sélectionne les échéances et ne produit rien les jours sans bilan.
+Lance la commande tous les jours à 7 h 15, fuseau `Europe/Paris`, y compris
+les jours fériés. Elle rattrape d’abord les clôtures manquées et conserve
+les heures du NYSE, même si la clôture a eu lieu plusieurs jours avant.
 
 ```sh
-cd "$HOME/portfolio/backend" && ../.venv/bin/python -m app.closing_report --mode matin
+cd "$HOME/portfolio/backend" && ../.venv/bin/python -m app.closing_report --mode matin --read-flex
 ```
 
 - Mardi à samedi — veille de 00 h à 00 h, heure de Paris.
 - Samedi — ajoute la semaine du samedi précédent à 00 h à ce samedi à 00 h.
 - Le 1er, week-end compris — ajoute le mois civil écoulé, du 1er au 1er à 00 h.
+- Si Flex est encore en attente, réessaie la commande du matin à 9 h 30,
+  puis à 12 h 30, heure de Paris, tant qu’il reste des bilans à produire.
+  Les passages suivants gardent la première date incomplète. Ne lance aucune
+  autre routine en parallèle. Pour reprendre une clôture précise, utilise
+  `--mode soir --replay AAAA-MM-JJ --missing-only --read-flex`.
+- `--read-flex` interroge IBKR au plus une fois si une date manque aux
+  archives. Les relevés reçus restent en mémoire, sans import. Aucune
+  capture MCP tardive. Une sortie vide avec code 0 ne demande aucun envoi.
 
 ## Calcul et livraison
 

@@ -435,3 +435,40 @@ def test_morning_month_start_can_fall_on_a_sunday(tmp_path, offline, capsys):
     now = datetime.fromisoformat("2026-03-01T07:15+01:00")
     assert cli.main(["--mode", "matin", "--output-dir", str(tmp_path)], now=now) == 0
     assert capsys.readouterr().out.strip() == str(tmp_path / "alpharank-mois-2026-02-01_2026-03-01.png")
+
+
+def test_year_end_recovery_uses_one_read_only_statement_for_all_five_images(tmp_path, offline, monkeypatch, capsys):
+    from scripts import sync_ibkr
+
+    first, end = date(2026, 11, 30), date(2026, 12, 31)
+    now = datetime.fromisoformat("2027-01-01T07:15:00+01:00")
+    offline.clear()
+    for i in range((end - first).days):
+        day = first + timedelta(days=i)
+        if day.weekday() < 5:
+            offline[day] = statement(day)
+    calls = []
+
+    def available():
+        calls.append(True)
+        doc = statement(end, price=11)
+        doc.set("accountId", "test")
+        return ET.tostring(doc, encoding="unicode")
+
+    monkeypatch.setattr(sync_ibkr, "read_configured_statement", available)
+    monkeypatch.setattr(sync_ibkr, "persist_ibkr_sync", lambda *a, **k: pytest.fail("No import"))
+    args = ["--output-dir", str(tmp_path), "--mode", "matin"]
+    assert cli.main(args, now=now) == 3
+    assert not capsys.readouterr().out and not calls
+    assert cli.main([*args, "--read-flex"], now=now) == 0
+    paths = capsys.readouterr().out.splitlines()
+    assert len(paths) == len(set(paths)) == 5
+    assert sum("cloture" in p.rsplit("/", 1)[-1] for p in paths) == 3
+    for path in paths:
+        with Image.open(path) as im:
+            im.verify()
+    retry = ["--mode", "soir", "--replay", str(end), "--missing-only", "--read-flex"]
+    assert cli.main([*retry, "--output-dir", str(tmp_path)], now=now) == 0
+    assert cli.main([*args, "--read-flex"], now=now) == 0
+    assert not capsys.readouterr().out and len(calls) == 1
+    assert end not in offline

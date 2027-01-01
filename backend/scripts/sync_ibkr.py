@@ -6,11 +6,15 @@ import os
 from pathlib import Path
 
 from app.core.config import settings
-from app.services.ibkr_flex import FlexCredentials, fetch_flex_statement_xml, persist_ibkr_sync
+from app.services.ibkr_flex import (
+    FlexCredentials,
+    fetch_flex_statement_xml,
+    persist_ibkr_sync,
+)
 from app.services.live_valuation import live_portfolio_value
 
 
-def _load_dotenv_if_present() -> None:
+def _load_dotenv_if_present(*, only: set[str] | None = None) -> None:
     root = Path(__file__).resolve().parents[2]
     env_path = root / ".env"
     if not env_path.exists():
@@ -23,7 +27,7 @@ def _load_dotenv_if_present() -> None:
         key, value = raw.split("=", 1)
         key = key.strip()
         value = value.strip().strip("\"").strip("'")
-        if key and key not in os.environ:
+        if key and key not in os.environ and (only is None or key in only):
             os.environ[key] = value
 
 
@@ -63,9 +67,22 @@ def _parse_account_map(raw: str | None, file_path: str | None) -> dict[str, str]
     return mapping
 
 
-def cmd_sync(args: argparse.Namespace) -> None:
+def fetch_statement(args: argparse.Namespace) -> str:
     creds = FlexCredentials(token=args.token, query_id=args.query_id)
-    statement_xml = fetch_flex_statement_xml(creds)
+    if not creds.token or not creds.query_id:
+        raise ValueError("--token and --query-id are required for sync modes")
+    return fetch_flex_statement_xml(creds)
+
+
+def read_configured_statement() -> str:
+    """Fetch the configured report without running an import or writing an archive."""
+    # A missing statement must never change the running report's time zone.
+    _load_dotenv_if_present(only={"IBKR_FLEX_TOKEN", "IBKR_FLEX_QUERY_ID"})
+    return fetch_statement(build_parser().parse_args([]))
+
+
+def cmd_sync(args: argparse.Namespace) -> None:
+    statement_xml = fetch_statement(args)
 
     account_map = _parse_account_map(args.account_map, args.account_map_file)
 
@@ -170,10 +187,6 @@ def main() -> None:
     _load_dotenv_if_present()
     parser = build_parser()
     args = parser.parse_args()
-
-    if args.mode in {"sync", "sync-live"}:
-        if not args.token or not args.query_id:
-            raise ValueError("--token and --query-id are required for sync modes")
 
     if args.mode == "sync":
         cmd_sync(args)

@@ -27,6 +27,8 @@ Exemples pour une journée, une semaine et un mois civil.
 cd backend
 ../.venv/bin/python -m app.closing_report --mode soir
 ../.venv/bin/python -m app.closing_report --mode matin
+../.venv/bin/python -m app.closing_report --mode matin --read-flex
+../.venv/bin/python -m app.closing_report --mode soir --replay 2026-12-31 --missing-only --read-flex
 ../.venv/bin/python -m app.closing_report --mode soir --replay 2026-12-24
 ../.venv/bin/python -m app.closing_report --t1 2026-12-24T19:00+01:00 --t2 2026-12-29T22:00+01:00
 ../.venv/bin/python -m app.closing_report --date 2025-03-10
@@ -57,6 +59,31 @@ cd backend
   côté utilisateur. Les erreurs sont sur la sortie d’erreur avec la période.
   Code 3 pour des relevés manquants, 2 pour un contrôle bloquant, 0 sinon.
   Ne jamais parcourir les anciens fichiers pour compléter un envoi.
+
+## Rattrapage des bilans
+
+Chaque matin, `recovery.py` reprend la clôture de la veille puis les
+échéances de minuit. Il utilise les mêmes calendriers et les mêmes bornes
+que le passage initial. Par exemple, le 1er janvier 2027, il peut produire
+les trois clôtures du 31 décembre (jour, semaine et mois) et deux bilans
+civils (jour et mois). La semaine civile se termine le samedi 2 janvier.
+
+Dans le dossier privé des rapports, `.next-morning` contient uniquement la
+date du premier passage incomplet ou du prochain matin. Le verrou
+`.reports.lock` sérialise les tentatives. Si Flex tarde, si un cours manque ou
+si un passage est sauté, la reprise continue aux passages du matin suivants,
+même le week-end. Un échec ne bloque pas les autres périodes. Un PNG valide,
+définitif ou provisoire, sous le nom exact attendu évite une nouvelle émission
+automatique. Cette vérification confirme la production locale de l’image.
+Seul Dot peut confirmer sa livraison dans la conversation.
+
+Un rejeu explicite avec `--replay` recalcule la date demandée. Utiliser
+`--missing-only` pour reprendre seulement les images absentes ou corrompues.
+Sur le Mac, `--read-flex` peut compléter les dates absentes avec une seule
+lecture de la requête IBKR configurée via `scripts/sync_ibkr.py`. Cette option
+est réservée au matin et aux rejeux. Elle ne modifie ni les archives ni les
+parquets. Une absence persistante reste signalée par `FLEX_EN_ATTENTE`.
+Le déclenchement reste assuré par le planificateur externe.
 
 ## Sources et horodatages
 

@@ -106,6 +106,7 @@ def build(
     capture: dict | None = None,
     *,
     quotes: ClosingPrices | None = None,
+    supplement: flex.Supplement | None = None,
 ) -> Report:
     """Use [T1,T2) at midnight and (T1,T2] at the close, including closing auctions."""
     if any(t.utcoffset() is None for t in (t1, t2, now)):
@@ -120,7 +121,7 @@ def build(
         raise ValueError("La capture IBKR est réservée aux clôtures NYSE.")
     start = t1.astimezone(market.NEW_YORK).date() if at_close else prior_statement(t1.date())
     end = t2.astimezone(market.NEW_YORK).date() if at_close else prior_statement(t2.date())
-    days = flex.statements(start, end)
+    days = flex.statements(start, end) if supplement is None else flex.statements(start, end, supplement)
     cursor = start + DAY
     while cursor < end:
         if cursor.weekday() < 5 and cursor not in days:

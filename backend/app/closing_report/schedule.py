@@ -10,7 +10,7 @@ from .period import DAY, midnight
 
 @dataclass(frozen=True)
 class Window:
-    kind: Literal["daily", "weekly", "monthly"]
+    kind: Literal["daily", "weekly", "monthly", "custom"]
     t1: datetime
     t2: datetime
 

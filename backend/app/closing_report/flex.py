@@ -1,7 +1,9 @@
 """Read-only adapter for the accepted daily Flex statements of a single CTO."""
 
+from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal as D
+from http.client import HTTPException
 from xml.etree import ElementTree as ET
 
 from app.core.config import settings
@@ -48,7 +50,38 @@ def _statements(ids: set[str], needed: set[date]) -> dict[date, dict[str, ET.Ele
     return result
 
 
-def statements(start: date, end: date) -> dict[date, ET.Element]:
+class Supplement:
+    """Fetch at most once per invocation, and only for gaps in local Flex history."""
+
+    def __init__(self, fetch: Callable[[], str]):
+        self.fetch = fetch
+        self.documents: dict[date, ET.Element] | None = None
+        self.owner: str | None = None
+
+    def get(self, owner: str) -> dict[date, ET.Element]:
+        if self.owner is None:
+            self.owner = owner
+            try:
+                root = ET.fromstring(self.fetch())
+            except (OSError, HTTPException, ValueError, ET.ParseError):
+                raise PendingStatement("Lecture directe de Flex indisponible.") from None
+            docs = {}
+            for doc in root.iter("FlexStatement"):
+                if doc.get("accountId") != owner:
+                    continue
+                day = date.fromisoformat(doc.attrib["toDate"])
+                if day in docs or date.fromisoformat(doc.attrib["fromDate"]) != day:
+                    raise ValueError("Relevé Flex dupliqué ou non journalier.")
+                docs[day] = doc
+            self.documents = docs
+        if self.owner != owner:
+            raise ValueError("Changement de compte pendant la lecture de Flex.")
+        if self.documents is None:
+            raise PendingStatement("Lecture directe de Flex indisponible.")
+        return self.documents
+
+
+def statements(start: date, end: date, supplement: Supplement | None = None) -> dict[date, ET.Element]:
     ids = _account_ids("CTO")
     if len(ids) != 1:
         raise ValueError("Il faut un seul compte CTO identifié.")
@@ -56,7 +89,12 @@ def statements(start: date, end: date) -> dict[date, ET.Element]:
     if start > end:
         raise ValueError("Dates des relevés inversées.")
     dates = (start + timedelta(days=i) for i in range((end - start).days + 1))
-    days = _statements(ids, {d for d in dates if d.weekday() < 5 or d in (start, end)})
+    needed = {d for d in dates if d.weekday() < 5 or d in (start, end)}
+    days = _statements(ids, needed)
+    if supplement is not None and (missing := needed - days.keys()):
+        extra = supplement.get(owner)
+        for day in missing & extra.keys():
+            days[day] = {owner: extra[day]}
     if start not in days:
         raise PendingStatement(f"Relevé initial du {start} absent.")
     return {d: days[d][owner] for d in sorted(days) if start <= d <= end}

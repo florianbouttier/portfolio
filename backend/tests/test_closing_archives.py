@@ -1,6 +1,7 @@
 """Synthetic Flex archives only. No account data or market access."""
 
 from datetime import date, timedelta
+from http.client import IncompleteRead
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
@@ -93,3 +94,48 @@ def test_empty_summary_is_not_a_balance_mismatch():
         flex.book(day, statement(day, control="10", cash=False))
     with pytest.raises(ValueError, match="divergent"):
         flex.book(day, statement(day, control="0", cash=True))
+
+
+def test_supplement_fills_gaps_once_and_never_replaces_archive(tmp_path):
+    a, b = date(2026, 12, 30), date(2026, 12, 31)
+    archive(tmp_path, b, [statement(a)])
+    calls = []
+
+    def fetch():
+        calls.append(True)
+        root = ET.Element("FlexStatements")
+        root.extend([statement(a, control="999"), statement(b, owner="other"), statement(b)])
+        return ET.tostring(root, encoding="unicode")
+
+    supplement = flex.Supplement(fetch)
+    assert list(flex.statements(a, a, supplement)) == [a]
+    assert not calls
+    for _ in range(3):
+        docs = flex.statements(a, b, supplement)
+        assert flex.book(a, docs[a]).cash["EUR"] == 10
+        assert docs[b].get("accountId") == "sample"
+    assert len(calls) == 1
+    assert list(flex.statements(a, b)) == [a]
+    with pytest.raises(ValueError, match="compte"):
+        supplement.get("other")
+
+
+@pytest.mark.parametrize("failure", [ValueError("private response"), IncompleteRead(b"private response")])
+def test_supplement_rejects_duplicate_days_and_redacts_provider_failures(failure):
+    day = date(2026, 12, 31)
+    root = ET.Element("FlexStatements")
+    root.extend([statement(day), statement(day)])
+    with pytest.raises(ValueError, match="dupliqué"):
+        flex.statements(day, day, flex.Supplement(lambda: ET.tostring(root, encoding="unicode")))
+    calls = []
+
+    def unavailable():
+        calls.append(True)
+        raise failure
+
+    supplement = flex.Supplement(unavailable)
+    for _ in range(3):
+        with pytest.raises(flex.PendingStatement) as error:
+            flex.statements(day, day, supplement)
+        assert "private" not in str(error.value)
+    assert len(calls) == 1
