@@ -1,0 +1,5 @@
+# Local provisioning only. Never serve as static files or add to Git.
+*.local.json
+*.sqlite*
+activations/
+*.local.txt

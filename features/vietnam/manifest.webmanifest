@@ -1,0 +1,16 @@
+{
+  "id": "/voyage/",
+  "name": "Vietnam 2027",
+  "short_name": "Vietnam",
+  "description": "Le programme du voyage, les étapes, les bonnes adresses et le change entre euros et dôngs.",
+  "lang": "fr",
+  "start_url": "/voyage/",
+  "scope": "/voyage/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/voyage/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/voyage/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

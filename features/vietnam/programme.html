@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Vietnam">
+  <title>Vietnam · 3–22 janvier 2027</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="programme.css">
+  <link rel="stylesheet" href="change.css">
+  <script defer src="trajets.js"></script>
+  <script defer src="programme.js"></script>
+  <script defer src="change.js"></script>
+  <link rel="stylesheet" href="trajets.css">
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></symbol>
+    <symbol id="plane" viewBox="0 0 24 24"><path d="m3 17 2 2 5-2 2 5 2-1v-6l6-6q4-5 1-6-2-1-5 2l-5 5-8-1-1 2 6 3-3 3Z"/></symbol>
+  </svg>
+  <header>
+    <div class="mast">
+      <a class="home-link" href="https://alpharank.net/" aria-label="Accueil">← Accueil</a>
+      <a href="#voyage" class="brand"><img src="icon-180.png" alt="" width="28" height="28">Vietnam</a>
+      <a class="private" aria-label="Espace privé" href="prive"><svg class="icon"><use href="#lock"/></svg>Carnet</a>
+    </div>
+    <div id="offline" role="status" hidden>Hors ligne · Programme du <time datetime="2027-01-02">2 janv. 2027</time></div>
+  </header>
+  <main>
+    <section id="voyage" class="view">
+      <div class="overview">
+        <div class="today">
+          <button id="ready" type="button">Préparation hors ligne…</button>
+          <a id="hero" href="#carte/saigon">
+            <img id="scene" src="photo-saigon.jpg" alt="Marché Bến Thành à Saïgon." fetchpriority="high">
+            <div class="hero-copy">
+              <span id="when">Prochaine étape</span>
+              <h1 id="where">Saïgon</h1>
+              <span id="stay">4–7 janvier · 3 nuits</span>
+            </div>
+            <span class="go"><svg class="icon"><use href="#arrow"/></svg></span>
+          </a>
+          <a id="day-link" class="today-line" href="#saigon">
+            <span class="day-icon"><svg class="icon"><use id="day-symbol" href="#plane"/></svg></span>
+            <span><b id="day-title">3 janvier · Départ de Paris</b><span id="plan">Arrivée à Saïgon le 4 janvier.</span></span>
+            <span class="chevron"></span>
+          </a>
+          <div class="trip-links" id="day-actions">
+            <a class="private" id="day-hotel" href="prive#reservations"><svg class="icon"><use href="#lock"/></svg>Hôtel</a>
+            <a class="private primary" id="day-book" href="prive#reservations"><svg class="icon"><use href="#lock"/></svg><span>Mes résas</span></a>
+          </div>
+          <a id="which-code" href="#reservations/acces">Activer le carnet sur cet iPhone</a>
+          <a id="next" hidden><span id="next-stop"></span><span class="chevron"></span></a>
+        </div>
+        <div id="change-dock"><section id="change"></section></div>
+      </div>
+      <div class="journey">
+        <div class="heading"><h2>Le voyage</h2><a href="#programme">3–22 janvier 2027 <span class="chevron"></span></a></div>
+        <div class="rail" aria-label="Les sept étapes"></div>
+        <a class="more" href="#recos">Adresses &amp; recommandations <span class="chevron"></span></a>
+        <a class="more private" href="prive#retours">Favoris &amp; retours <svg class="icon"><use href="#lock"/></svg></a>
+      </div>
+    </section>
+    <section id="programme" class="view inner">
+      <div class="heading"><h2>Programme</h2><a href="#recos">Adresses <span class="chevron"></span></a></div>
+      <p class="intro">3–22 janvier 2027 · Heure du Vietnam, sauf à Paris.</p>
+      <div class="itinerary">
+        <article id="saigon"><h3>Saïgon</h3><dl>
+          <dt><time datetime="2027-01-03">3 janvier</time></dt><dd>Départ de Paris vers le Vietnam.</dd>
+          <dt><time datetime="2027-01-04">4 janvier</time></dt><dd>Arrivée à Saïgon et installation.</dd>
+          <dt><time datetime="2027-01-05">5 janvier</time></dt><dd>Marché et rues de Chợ Lớn.</dd>
+          <dt><time datetime="2027-01-06">6 janvier</time></dt><dd>Visite d’un musée et pause piscine.</dd>
+        </dl></article>
+        <article id="ben-tre"><h3>Bến Tre</h3><dl>
+          <dt><time datetime="2027-01-07">7 janvier</time></dt><dd>Route vers le delta et découverte des canaux.</dd>
+          <dt><time datetime="2027-01-08">8 janvier</time></dt><dd>Balade à vélo dans les cocoteraies.</dd>
+        </dl></article>
+        <article id="hoi-an"><h3>Hội An</h3><dl>
+          <dt><time datetime="2027-01-09">9 janvier</time></dt><dd>Retour vers Saïgon, vol vers Đà Nẵng puis route vers Hội An.</dd>
+          <dt><time datetime="2027-01-10">10 janvier</time></dt><dd>Balade dans la vieille ville.</dd>
+          <dt><time datetime="2027-01-11">11 janvier</time></dt><dd>Plage d’An Bàng si le temps le permet, ou sanctuaire de Mỹ Sơn.</dd>
+        </dl></article>
+        <article id="hue"><h3>Huế</h3><dl>
+          <dt><time datetime="2027-01-12">12 janvier</time></dt><dd>Train de Đà Nẵng à Huế par le col des Nuages.</dd>
+          <dt><time datetime="2027-01-13">13 janvier</time></dt><dd>Cité impériale et tombeau Minh Mạng, puis train de nuit vers Ninh Bình.</dd>
+        </dl></article>
+        <article id="ninh-binh"><h3>Ninh Bình (Tam Cốc)</h3><dl>
+          <dt><time datetime="2027-01-14">14 janvier</time></dt><dd>Arrivée à Tam Cốc et pagode Bích Động.</dd>
+          <dt><time datetime="2027-01-15">15 janvier</time></dt><dd>Barque à Tràng An entre grottes et pitons calcaires.</dd>
+          <dt><time datetime="2027-01-16">16 janvier</time></dt><dd>Panorama de Hang Múa ou ancienne capitale de Hoa Lư.</dd>
+        </dl></article>
+        <article id="ha-long"><h3>Hạ Long</h3><dl>
+          <dt><time datetime="2027-01-17">17 janvier</time></dt><dd>Route vers Tuần Châu. Parcours envisagé dans la baie avec Ti Tốp et la grotte de Sửng Sốt.</dd>
+        </dl></article>
+        <article id="hanoi"><h3>Hanoï</h3><dl>
+          <dt><time datetime="2027-01-18">18 janvier</time></dt><dd>Retour de la baie et découverte du vieux quartier.</dd>
+          <dt><time datetime="2027-01-19">19 janvier</time></dt><dd>Promenade autour du lac Hoàn Kiếm.</dd>
+          <dt><time datetime="2027-01-20">20 janvier</time></dt><dd>Temple de la Littérature et temps libre.</dd>
+          <dt><time datetime="2027-01-21">21 janvier</time></dt><dd>Dernière balade et départ pour Paris.</dd>
+          <dt><time datetime="2027-01-22">22 janvier</time></dt><dd>Arrivée à Paris.</dd>
+        </dl></article>
+      </div>
+    </section>
+    <section id="carte" class="view inner">
+      <div class="heading"><h2>Carte</h2><a href="#recos">Adresses <span class="chevron"></span></a></div>
+      <p class="intro">Du delta du Mékong au vieux quartier de Hanoï</p>
+      <div class="explorer">
+        <div class="atlas">
+          <svg viewBox="45 7 162 300" aria-label="Carte schématique du Vietnam, nord en haut"><path d="M74 28 Q102 24 134 37 L113 59 Q111 92 158 124 Q201 155 186 198 Q178 238 127 267 L99 289 L64 278 L93 253 Q151 232 157 204 Q178 167 138 142 Q92 110 87 67 L57 52Z" class="land"/>
+<polyline fill="none" class="route" stroke-dasharray="4 3" points="115,252 88,279 178,161 151,129 106,79 139,48 88,40"/>
+<a href="#saigon" aria-label="Saïgon"><circle cx="115" cy="252" r="15"/><text x="115" y="256" text-anchor="middle">1</text></a>
+<a href="#ben-tre" aria-label="Bến Tre"><circle cx="88" cy="279" r="15"/><text x="88" y="283" text-anchor="middle">2</text></a>
+<a href="#hoi-an" aria-label="Hội An"><circle cx="178" cy="161" r="15"/><text x="178" y="165" text-anchor="middle">3</text></a>
+<a href="#hue" aria-label="Huế"><circle cx="151" cy="129" r="15"/><text x="151" y="133" text-anchor="middle">4</text></a>
+<a href="#ninh-binh" aria-label="Ninh Bình (Tam Cốc)"><circle cx="106" cy="79" r="15"/><text x="106" y="83" text-anchor="middle">5</text></a>
+<a href="#ha-long" aria-label="Hạ Long"><circle cx="139" cy="48" r="15"/><text x="139" y="52" text-anchor="middle">6</text></a>
+<a href="#hanoi" aria-label="Hanoï"><circle cx="88" cy="40" r="15"/><text x="88" y="44" text-anchor="middle">7</text></a>
+</svg><ol><li><a href="#saigon">Saïgon</a></li><li><a href="#ben-tre">Bến Tre</a></li><li><a href="#hoi-an">Hội An</a></li><li><a href="#hue">Huế</a></li><li><a href="#ninh-binh">Ninh Bình (Tam Cốc)</a></li><li><a href="#ha-long">Hạ Long</a></li><li><a href="#hanoi">Hanoï</a></li></ol>
+        </div>
+        <div class="stop-sheet">
+          <article id="fiche-saigon">
+            <figure><img src="photo-saigon.jpg" alt="Marché Bến Thành à Saïgon." loading="lazy" decoding="async"><figcaption>Marché Bến Thành à Saïgon. <details><summary>Crédit photo</summary><a href="https://commons.wikimedia.org/wiki/File:Ben_Thanh_Market,_2023_(16).jpg">Bahnfrend · Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0">CC BY-SA 4.0</a> · Image redimensionnée et compressée.</details></figcaption></figure>
+            <div class="copy"><small>4–7 janvier · 3 nuits</small><h3 tabindex="-1">Saïgon</h3><ul><li>Explorer le marché de Chợ Lớn.</li><li>Découvrir un musée puis profiter de la piscine.</li></ul><p><strong>Pour y arriver</strong><br>Avion depuis Paris le 3 janvier ; arrivée prévue à SGN le 4 à 10 h 40, heure locale.</p><a href="#saigon">Détail par jour</a></div>
+          </article>
+          <article id="fiche-ben-tre" hidden>
+            <figure><img src="photo-ben-tre.jpg" alt="Bateau sur la rivière Bến Tre, dans le delta du Mékong." loading="lazy" decoding="async"><figcaption>Bateau sur la rivière Bến Tre, dans le delta du Mékong. <details><summary>Crédit photo</summary><a href="https://commons.wikimedia.org/wiki/File:20190924_Ben_Tre_river_boat-2.jpg">Balon Greyjoy · Wikimedia Commons</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/deed.en">CC0</a> · Image redimensionnée et compressée.</details></figcaption></figure>
+            <div class="copy"><small>7–9 janvier · 2 nuits</small><h3 tabindex="-1">Bến Tre</h3><ul><li>Suivre les canaux du delta.</li><li>Parcourir les cocoteraies à vélo.</li></ul><p><strong>Pour y arriver</strong><br>Route depuis Saïgon vers le delta du Mékong. Horaire de départ à préciser.</p><a href="#ben-tre">Détail par jour</a></div>
+          </article>
+          <article id="fiche-hoi-an" hidden>
+            <figure><img src="photo-hoi-an.jpg" alt="Maisons de la vieille ville de Hội An." loading="lazy" decoding="async"><figcaption>Maisons de la vieille ville de Hội An. <details><summary>Crédit photo</summary><a href="https://commons.wikimedia.org/wiki/File:H%E1%BB%99i_An,_Ancient_Town,_2020-01_CN-06.jpg">Steffen Schmitz · Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0">CC BY-SA 4.0</a> · Image redimensionnée et compressée.</details></figcaption></figure>
+            <div class="copy"><small>9–12 janvier · 3 nuits</small><h3 tabindex="-1">Hội An</h3><ul><li>Parcourir la vieille ville.</li><li>Selon la météo, plage d’An Bàng ou sanctuaire de Mỹ Sơn.</li></ul><p><strong>Pour y arriver</strong><br>Depuis Bến Tre, route vers SGN, vol de 18 h 30 vers Đà Nẵng, arrivée à 19 h 50 puis transfert routier vers Hội An.</p><a href="#hoi-an">Détail par jour</a></div>
+          </article>
+          <article id="fiche-hue" hidden>
+            <figure><img src="photo-hue.jpg" alt="Porte du Midi (Ngọ Môn), cité impériale de Huế." loading="lazy" decoding="async"><figcaption>Porte du Midi (Ngọ Môn), cité impériale de Huế. <details><summary>Crédit photo</summary><a href="https://commons.wikimedia.org/wiki/File:Meridian_Gate,_Hue_(I).jpg">Supanut Arunoprayote · Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by/4.0">CC BY 4.0</a> · Image redimensionnée et compressée.</details></figcaption></figure>
+            <div class="copy"><small>12–13 janvier · 1 nuit à Huế</small><h3 tabindex="-1">Huế</h3><ul><li>Franchir les portes de la cité impériale.</li><li>Découvrir le tombeau Minh Mạng avant le train de nuit.</li></ul><p><strong>Pour y arriver</strong><br>Route de Hội An à la gare de Đà Nẵng, puis train HĐ4 vers Huế. Départ à 15 h 20 et arrivée à 18 h 15.</p><a href="#hue">Détail par jour</a></div>
+          </article>
+          <article id="fiche-ninh-binh" hidden>
+            <figure><img src="photo-ninh-binh.jpg" alt="Vue en hauteur sur Tam Cốc, province de Ninh Bình." loading="lazy" decoding="async"><figcaption>Vue en hauteur sur Tam Cốc, province de Ninh Bình. <details><summary>Crédit photo</summary><a href="https://commons.wikimedia.org/wiki/File:Tam_Coc_from_above.jpg">Nomad Tales · Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/2.0">CC BY-SA 2.0</a> · Image redimensionnée et compressée.</details></figcaption></figure>
+            <div class="copy"><small>14–17 janvier · 3 nuits</small><h3 tabindex="-1">Ninh Bình (Tam Cốc)</h3><ul><li>Visiter la pagode Bích Động.</li><li>Explorer Tràng An en barque, puis choisir Hang Múa ou Hoa Lư le lendemain.</li></ul><p><strong>Pour y arriver</strong><br>Train de nuit SE20 au départ de Huế le 13, puis transfert à Tam Cốc. Départ à 20 h 44 et arrivée à 8 h 00 le lendemain.</p><a href="#ninh-binh">Détail par jour</a></div>
+          </article>
+          <article id="fiche-ha-long" hidden>
+            <figure><img src="photo-ha-long.jpg" alt="La baie d’Hạ Long vue depuis l’île de Ti Tốp." loading="lazy" decoding="async"><figcaption>La baie d’Hạ Long vue depuis l’île de Ti Tốp. <details><summary>Crédit photo</summary><a href="https://commons.wikimedia.org/wiki/File:Ha_Long_Bay_in_2019.jpg">Taewangkorea · Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0">CC BY-SA 4.0</a> · Image redimensionnée et compressée.</details></figcaption></figure>
+            <div class="copy"><small>17–18 janvier · 1 nuit prévue à bord</small><h3 tabindex="-1">Baie d’Hạ Long</h3><ul><li>Rejoindre le point de vue de Ti Tốp.</li><li>Découvrir la grotte de Sửng Sốt si le parcours le permet.</li></ul><p><strong>Pour y arriver</strong><br>Voiture de Tam Cốc au port de Tuần Châu, départ envisagé vers 7 h. Embarquement en bateau ; horaire et parcours à confirmer.</p><a href="#ha-long">Détail par jour</a></div>
+          </article>
+          <article id="fiche-hanoi" hidden>
+            <figure><img src="photo-hanoi.jpg" alt="Façade de l’opéra de Hanoï." loading="lazy" decoding="async"><figcaption>Façade de l’opéra de Hanoï. <details><summary>Crédit photo</summary><a href="https://commons.wikimedia.org/wiki/File:Hanoi_Opera_House,_24_December_2016.jpg">xiquinhosilva · Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by/2.0">CC BY 2.0</a> · Image redimensionnée et compressée.</details></figcaption></figure>
+            <div class="copy"><small>18–21 janvier · 3 nuits</small><h3 tabindex="-1">Hanoï</h3><ul><li>Flâner dans le vieux quartier et autour du lac Hoàn Kiếm.</li><li>Visiter le Temple de la Littérature.</li></ul><p><strong>Pour y arriver</strong><br>Débarquement dans la baie puis route vers Hanoï le 18. Horaire du transfert à préciser. Départ le 21 à 19 h 45 pour Paris via Canton, arrivée le 22 à 6 h 40, heures locales.</p><a href="#hanoi">Détail par jour</a></div>
+          </article>
+        </div>
+      </div>
+      <p class="note">Carte schématique disponible hors ligne. Pour ouvrir un lieu dans Plans, une connexion peut être nécessaire.</p>
+    </section>
+    <section id="recos" class="view inner">
+      <div class="heading"><h2>Adresses</h2><a href="#carte">Carte <span class="chevron"></span></a></div>
+      <p class="intro">Promenades et bonnes tables par lieu</p>
+      <div class="places">
+        <details id="adresses-hanoi"><summary>Hanoï</summary><p>Dans le vieux quartier, relier le marché Đồng Xuân, la maison ancienne du 87 Mã Mây et le lac Hoàn Kiếm. Autres promenades possibles autour de la cathédrale Saint-Joseph, de la pagode au Pilier unique et du lac de l’Ouest. À Train Street, respecter les restrictions locales et rester hors des voies.</p><p>Bún Chả Hương Liên, Bánh Mì 25, Phở 10 Lý Quốc Sư ou Xôi Yến. Pour un café à l’œuf, Café Giảng ; pour une halte dans le vieux quartier, The Note Coffee ou Loading T Café.</p></details>
+        <details id="adresses-ninh-binh"><summary>Ninh Bình (Tam Cốc)</summary><p>À vélo, suivre les petites routes entre les rizières et Bích Động. Explorer Tràng An en barque, puis choisir entre les marches de Hang Múa et les temples de Hoa Lư.</p><p>Family Restaurant Tam Coc, Chookie’s Beer Garden et Thao Beo Restaurant. Spécialité locale à goûter : le cơm cháy, du riz croustillant.</p></details>
+        <details id="adresses-saigon"><summary>Hô Chi Minh-Ville</summary><p>Dans le district 1, parcourir la rue Nguyễn Huệ et le marché Bến Thành. À Chợ Lớn, retrouver le marché Bình Tây et le temple Thiên Hậu.</p><p>The Cafe Apartments au 42 Nguyễn Huệ, Bánh Mì Huỳnh Hoa, Cơm Tấm Ba Ghiền et Bếp Mẹ Ỉn. Chez Cộng Cà Phê, goûter le café à la noix de coco.</p></details>
+        <details><summary>Cần Thơ / Mékong · hors programme</summary><p>Quais de Ninh Kiều, pagode Ông et marché flottant de Cái Răng tôt le matin. Les petits canaux offrent un autre point de vue sur le delta.</p><p>Sao Hôm Restaurant ou marché de nuit de Ninh Kiều. À goûter : bánh xèo, hủ tiếu et fruits tropicaux.</p></details>
+        <details><summary>Hà Giang · hors programme</summary><p>De Quản Bạ à Đồng Văn, le parcours traverse les montagnes par Yên Minh. Le col de Mã Pí Lèng domine la rivière Nho Quế en direction de Mèo Vạc.</p><p>Les villages et belvédères ponctuent la boucle. Vérifier les conditions locales avant le départ.</p></details>
+      </div>
+    </section>
+    <section id="reservations" class="view inner">
+      <h2>Réservations</h2>
+      <p class="intro">Horaires locaux et accès Maps en libre consultation.</p>
+      <a class="action private" href="prive#reservations"><svg class="icon"><use href="#lock"/></svg><span id="open-book">Mes vols, hôtels et liens Booking</span></a>
+      <p class="access-note">Carnet privé · Une seule activation par appareil.</p>
+      <details id="access">
+        <summary>Comment activer le carnet ?</summary>
+        <p><b>Sur AlphaRank</b> · Le programme, le change et les cartes sont libres. Ouvrez Vietnam depuis son icône, touchez Carnet, collez votre lien personnel puis touchez Activer cet iPhone. Chaque voyageur a son propre lien, utilisable une fois. Le carnet reste accessible sur cet appareil jusqu’au 24 janvier inclus.</p>
+        <p><b>Chez la compagnie</b> · Utilisez le numéro de billet ou le code de réservation et le nom du voyageur indiqués dans la confirmation.</p>
+        <p><b>Chez Booking</b> · Ouvrez votre compte ou l’e-mail de confirmation. Le numéro de réservation et le code PIN éventuel sont réservés à Booking.</p>
+        <p>Aucun code de compagnie ou de Booking n’est nécessaire pour ouvrir le carnet.</p>
+      </details>
+      <div class="trip-heading"><h3>Trajets et séjours</h3><a id="jump" class="trip-jump" hidden>Étape en cours ↓</a></div>
+      <p class="access-note">Les horaires suivent le programme. Seul le carnet privé indique ce qui est confirmé.</p>
+      <div id="schedule" class="trip-list"></div>
+      <a class="more private" href="prive#retours">Favoris &amp; retours <svg class="icon"><use href="#lock"/></svg></a>
+    </section>
+    <footer>
+      <button id="help" type="button">Installer sur iPhone</button>
+      <span>Programme du 2 janv. 2027</span>
+    </footer>
+  </main>
+  <nav class="tabs" aria-label="Voyage">
+    <a href="#voyage"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m16 8-2.6 5.4L8 16l2.6-5.4Z"/></svg>Voyage</a>
+    <a href="#programme"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h2m4 0h2"/></svg>Programme</a>
+    <a href="#carte"><svg class="icon" viewBox="0 0 24 24"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3ZM9 3v15m6-12v15"/></svg>Carte</a>
+    <a href="#reservations" aria-label="Réservations"><svg class="icon" viewBox="0 0 24 24"><path d="M2 5h20v4a3 3 0 0 0 0 6v4H2v-4a3 3 0 0 0 0-6Zm13 0v2m0 4v2m0 4v2"/></svg>Résas</a>
+    <button id="exchange" type="button"><svg class="icon" viewBox="0 0 24 24"><path d="M3 8h18l-5-5M21 16H3l5 5"/></svg>Change</button>
+  </nav>
+  <dialog id="panel" aria-label="Convertisseur">
+    <button class="dismiss" type="button" aria-label="Fermer">×</button>
+    <div id="drawer"></div>
+  </dialog>
+  <dialog id="guide" aria-label="Utilisation hors ligne">
+    <button class="dismiss" type="button" aria-label="Fermer">×</button>
+    <h2>Avant le vol</h2>
+    <p id="cache-state"></p>
+    <p>Dans Safari, touchez Partager puis Sur l’écran d’accueil. Ouvrez ensuite l’app une fois avec Internet et attendez la mention « Prêt hors ligne ».</p>
+    <p>Le programme, les photos, les adresses, la carte schématique et le dernier taux enregistré restent disponibles en mode avion.</p>
+    <p>Le carnet privé, les retours et les liens externes nécessitent Internet. Aucun guidage hors ligne.</p>
+  </dialog>
+</body>
+</html>

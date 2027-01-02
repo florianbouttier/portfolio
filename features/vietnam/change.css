@@ -1,0 +1,48 @@
+#change { color: var(--ink); font-variant-numeric: tabular-nums; container-type: inline-size; }
+#change [hidden] { display: none; }
+#change .fx-heading, #change .fx-presets, #change form div {
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+}
+#change h2 { margin: 0; font-size: 1.25rem; line-height: 1.2; }
+#change button, #change input {
+  appearance: none; -webkit-appearance: none; box-sizing: border-box;
+  border: none; border-radius: 0; padding: 0; margin: 0; min-width: 0;
+  background: transparent; font: inherit; color: var(--ink);
+}
+#change button { min-height: 44px; cursor: pointer; color: var(--accent); font-size: 0.875rem; font-weight: 600; }
+#change #fx-edit { font-size: 0.825rem; }
+#change .fx-pair {
+  display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: center;
+  background: var(--wash, var(--card)); border-radius: 16px;
+}
+#change .fx-field { padding: 11px 12px; min-width: 0; }
+#change .fx-field:last-child { text-align: right; color: var(--accent); }
+#change .fx-field span { display: block; font-size: 0.75rem; font-weight: 600; color: var(--muted, var(--ink)); }
+#change #fx-amount, #change #fx-result {
+  display: block; width: 100%; margin-top: 3px; font-size: 1.15rem; font-size: clamp(16px, 5.6cqi, 23px);
+  font-weight: 650; letter-spacing: -0.035em; line-height: 1.4; white-space: nowrap;
+}
+#change #fx-swap {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  background: var(--accent); color: var(--paper);
+}
+#change #fx-swap svg { width: 22px; height: 22px; background: none; color: inherit; border-radius: 0; }
+#change .fx-pair.fx-wide { grid-template-columns: minmax(0, 1fr) 44px; padding-right: 10px; }
+#change .fx-wide .fx-field:last-child { grid-row: 2; text-align: left; padding-top: 0; }
+#change .fx-wide #fx-swap { grid-row: span 2; }
+#change .fx-wide #fx-swap svg { transform: rotate(90deg); }
+#change .fx-presets button { flex: 1; background: var(--wash, var(--card)); background-clip: padding-box; border-block: 5px solid transparent; border-radius: 15px; }
+#change button:active { opacity: 0.7; }
+#change p { font-size: 0.75rem; color: var(--muted, var(--ink)); line-height: 1.5; margin: 0; }
+#change .fx-info a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+#change #fx-rate { color: var(--ink); font-weight: 600; }
+#change p[role]:not(:empty) { color: var(--ink); font-weight: 600; margin-top: 6px; }
+#change form { display: block; margin: 0; padding-top: 12px; font-size: 0.875rem; }
+#change form div { margin-top: 6px; }
+#change #fx-manual { background: var(--wash, var(--card)); padding: 10px; border-radius: 10px; flex: 1; font-size: 16px; }
+#change form button[type=submit] { background: var(--accent); color: var(--paper); padding: 0 15px; border-radius: 10px; }
+#change :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@container (max-width: 315px) {
+  #change .fx-field { padding-inline: 8px; }
+  #change .fx-presets button { font-size: 0.8125rem; }
+}

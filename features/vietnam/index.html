@@ -1,0 +1,50 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Vietnam · Carnet privé</title><link rel="stylesheet" href="journal.css"><script defer src="trajets.js"></script>
+  <script defer src="journal.js"></script><link rel="stylesheet" href="change.css"><script defer src="change.js"></script>  <link rel="stylesheet" href="trajets.css">
+</head>
+<body><header>
+<a class="home-link" href="https://alpharank.net/" aria-label="Accueil">← Accueil</a>
+<a class="back" href="./">Vietnam</a>
+<span>Carnet privé</span></header>
+<main>
+<h1>Carnet privé</h1>
+<p>3–22 janvier 2027 · <a href="./">Programme public</a></p>
+<a class="trip-jump" href="#reservations">Mes vols, hôtels et réservations ↓</a>
+<p id="network" role="status" hidden>Hors ligne. Aucune modification possible tant que le carnet n’est pas reconnecté.</p>
+<section id="parcours"><h2>Le parcours</h2><div class="atlas"><svg id="map" viewBox="0 0 260 300" aria-label="Carte schématique du Vietnam, nord en haut"><path d="M74 28 Q102 24 134 37 L113 59 Q111 92 158 124 Q201 155 186 198 Q178 238 127 267 L99 289 L64 278 L93 253 Q151 232 157 204 Q178 167 138 142 Q92 110 87 67 L57 52Z" fill="#b5cbbb"/><text x="180" y="27">N ↑</text></svg><div id="stops"></div></div></section>
+<section aria-labelledby="location"><h2 id="location"></h2><nav id="dates" aria-label="Journées de l’étape"></nav><article><small id="date"></small><h3 id="title"></h3><p id="detail"></p><a id="step-book" class="trip-jump" href="#reservations">Voir les réservations</a><a id="step-recos" hidden>Voir les recos sur place</a></article>
+<div id="retours">
+<h3>Favoris</h3><div id="saved"></div>
+<h3>Nos propositions</h3></div><div id="notes"></div><form><label for="idea">Que voudrais-tu changer ?</label><textarea id="idea" required maxlength="500" rows="3"></textarea><button>Proposer</button></form><p id="message" role="status"></p></section>
+<section id="reservations">
+  <h2>Mes réservations</h2>
+  <p>Heures locales. Une confirmation peut aussi se trouver dans la boîte mail de l’autre voyageur. Vérifiez le billet avant le départ.</p>
+  <div id="shortcuts">
+    <a class="trip-jump" id="now" href="#reservations">En cours</a>
+    <a class="trip-jump" href="#trajet-sejour-sud">Hôtel · Booking</a>
+    <a class="trip-jump" href="#trajet-interieur">Vol intérieur</a>
+    <a class="trip-jump" href="#trajet-patrimoine">Trains</a>
+    <a class="trip-jump" href="#trajet-retour">Retour</a>
+  </div>
+  <p id="unavailable" hidden>Les confirmations ne sont pas chargées. Consultez les e-mails de réservation.</p>
+  <div id="book" data-notes="{{notes}}" data-records="{{reservations}}" class="trip-list"></div>
+  <details id="options">
+    <summary>Options de croisière</summary>
+    <p>Les notes de croisière sont indisponibles.</p>
+  </details>
+</section>
+<section id="recos" aria-labelledby="recos-title">
+  <h2 id="recos-title">Recommandations</h2>
+  <p>Les notes privées sont indisponibles. <a href="./#recos">Voir les adresses publiques</a></p>
+</section></main>
+<nav class="tools" aria-label="Carnet privé">
+  <a href="#parcours">Parcours</a>
+  <a href="#retours">Retours</a>
+  <a href="#reservations">Résas</a>
+  <a href="#recos">Recos</a>
+  <button type="button" id="exchange">Change</button>
+</nav>
+<dialog id="panel" aria-label="Convertisseur">
+  <button type="button" id="close" aria-label="Fermer">×</button>
+  <div id="change"></div>
+</dialog>
+</body></html>

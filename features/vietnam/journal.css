@@ -1,0 +1,66 @@
+:root {
+  color-scheme:light dark;
+  --ink:#102f32; --accent:#006d62; --muted:#516968; --wash:#edf5f2; --line:#dbe5e1; --paper:#fff;
+  --bottom:max(8px,env(safe-area-inset-bottom));
+}
+@media (prefers-color-scheme:dark) {
+  :root { --ink:#f3f8f6; --accent:#7fdac8; --muted:#acc3bd; --wash:#1b3636; --line:#294442; --paper:#0e2324 }
+}
+* { box-sizing:border-box }
+html { scroll-padding-top:calc(65px + env(safe-area-inset-top)) }
+body { margin:0; color:var(--ink); background:var(--paper); font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; -webkit-text-size-adjust:100% }
+header,.tools { display:flex; align-items:center; justify-content:space-between; background:var(--paper); z-index:2; font-size:.86rem; font-weight:600 }
+header { position:sticky; top:0; padding:calc(6px + env(safe-area-inset-top)) max(16px,calc((100vw - 760px)/2),env(safe-area-inset-left),env(safe-area-inset-right)) 6px; border-bottom:1px solid var(--line) }
+header span { color:var(--muted); font-size:.8rem }
+a { color:var(--accent); text-underline-offset:4px; overflow-wrap:anywhere }
+header a,.tools a { text-decoration:none; min-height:44px; display:flex; align-items:center }
+header .back { font-size:1.07rem; font-weight:720; letter-spacing:-.03em; color:var(--ink) }
+main { max-width:790px; margin:auto; padding:16px max(16px,env(safe-area-inset-left)) calc(90px + var(--bottom)) max(16px,env(safe-area-inset-right)) }
+section { padding:18px 0; border-top:1px solid var(--line) }
+h1,h2,h3 { letter-spacing:-.03em; line-height:1.2; margin:0 }
+h1 { font:500 2.45rem 'Iowan Old Style',Georgia,serif }
+h2 { font-size:1.4rem; margin-bottom:.7em }
+h3 { font-size:1.15rem; margin:18px 0 8px }
+#parcours h2 { font-size:1.12rem }
+.atlas { display:grid; grid-template-columns:1fr 1.1fr; gap:10px; align-items:center }
+#map { border-radius:16px; width:100%; max-height:342px; height:100%; background:var(--wash); color:#183b34 }
+#map polyline { fill:none; stroke:#5e786a; stroke-width:2; stroke-dasharray:4 3 }
+#map circle { fill:#fff; stroke:#335a4d; stroke-width:2 }
+#map text { fill:#183b34; font:bold 12px system-ui }
+#map g { cursor:pointer }
+#map g[aria-pressed=true] circle { fill:#bf4823 }
+#map g[aria-pressed=true] text { fill:white }
+#stops,#saved { display:grid; gap:4px; overflow-wrap:anywhere; min-width:0 }
+button,select,textarea { font:inherit; color:inherit; background:var(--paper); border:1px solid var(--line); border-radius:11px; padding:8px 10px; min-height:44px }
+button,select,summary { cursor:pointer }
+button { font-size:.91rem; font-weight:580 }
+#stops button,#saved button { text-align:left; line-height:1.24; overflow-wrap:anywhere }
+button[aria-pressed=true],main form button { background:var(--accent); color:var(--paper) }
+#dates { display:flex; flex-wrap:wrap; gap:6px }
+article { background:var(--wash); border-radius:16px; margin-top:14px; padding:16px }
+article p { margin:0 }
+article h3 { margin:5px 0 }
+article a:not([hidden]) { display:block; margin-top:10px }
+#network,#message { color:var(--accent); font-weight:600 }
+#notes { overflow-wrap:anywhere }
+#message:empty { display:none }
+main form { display:grid; gap:8px; margin-top:20px }
+textarea { resize:vertical; width:100% }
+li { margin:.6em 0 }
+ul { padding-left:20px }
+details { border-top:1px solid var(--line); padding-block:5px }
+summary { font-weight:620; padding:10px 0 }
+.tools { position:fixed; bottom:0; left:0; right:0; border-top:1px solid var(--line); padding:6px max(10px,calc((100vw - 640px)/2),env(safe-area-inset-left),env(safe-area-inset-right)) var(--bottom); font-size:clamp(.72rem,3.3vw,.92rem) }
+.tools button { background:var(--wash); color:var(--accent); font:inherit; border:0 }
+dialog { width:min(100%,480px); bottom:0; top:auto; margin:0 auto; max-width:100%; max-height:89dvh; padding:48px 16px calc(24px + var(--bottom)); border:0; border-radius:24px 24px 0 0; color:var(--ink); background:var(--paper) }
+dialog::backdrop { background:#001b20a3 }
+body:has(dialog[open]) { overflow:hidden }
+#close { position:absolute; right:13px; top:5px; width:44px; height:44px; font-size:1.6rem; padding:0; border:none }
+@media(min-width:761px) { dialog { margin:auto; top:0; border-radius:24px } }
+#shortcuts { display:flex; flex-wrap:wrap; gap:5px }
+#shortcuts .trip-jump { margin:0 }
+#reservations>p { font-size:.92rem; color:var(--muted) }
+#step-book { display:inline-flex; margin-right:12px }
+#book .trip-links .outside { margin:0 }
+#book .trip-links a { align-items:center; display:inline-flex; margin-top:0 }
+.offline #book .trip-links .outside { display:none }
